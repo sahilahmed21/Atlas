@@ -181,7 +181,9 @@ def test_replay_reproduces_every_outcome_without_touching_the_model(tmp_path):
     finally:
         gw.close()
 
-    key = lambda r: (r["task_id"], r["trial"])
+    def key(r):
+        return (r["task_id"], r["trial"])
+
     assert {key(r): (r["passed"], r["final_text"]) for r in recorded} == {
         key(r): (r["passed"], r["final_text"]) for r in replayed}
 
@@ -205,7 +207,8 @@ def test_gate_catches_a_seeded_regression_and_bisects_it_to_a_step(tmp_path):
         step = asyncio.run(first_divergence(
             base_gw.recorder, cand_gw.recorder, "evals", good["run_id"], bad["run_id"]))
     finally:
-        base_gw.close(); cand_gw.close()
+        base_gw.close()
+        cand_gw.close()
 
     assert same.passed and same.delta == 0.0
     assert not verdict.passed and verdict.delta < 0 and verdict.hi < 0

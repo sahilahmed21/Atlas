@@ -1,41 +1,42 @@
-# Phase 8 — before / after load gate
+# Phase 8: before / after the load gate
 
-**Date:** 2026-08-12 / 2026-08-13  
-**Gate:** `ATLAS_PREFIX_LOAD_MARGIN` / `load_margin` — default **0** (off); gated cell uses **1**  
-**Pressure signal:** in-flight + soft `served_counts` when margin > 0 (sequential free-path proxy; **≠** llm-d EPP)
+**Gate:** `ATLAS_PREFIX_LOAD_MARGIN` / `load_margin`, default `0` (off); gated cell uses `1`.
+**Pressure signal:** in-flight requests plus soft `served_counts` when margin > 0. This is a sequential free-path proxy, not llm-d EPP.
 
-## Sim three-way (required) — `gate_matrix.csv`
+## Simulation three-way
 
-| Strategy | load_margin | TTFT p50 | TTFT p95 | hit% | hit_broken% | skew |
+Source: `gate_matrix.csv`.
+
+| Strategy | load_margin | TTFT p50 | TTFT p95 | Hit % | Hit broken % | Skew |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| round_robin | 0 | **147.5** | **281.25** | 0 | 0 | 0.5 |
-| prefix_aware (sticky) | 0 | 297.5 | 556.25 | **95.83** | 0 | **1.0** |
-| prefix_aware + gate | 1 | **147.5** | **281.25** | 45.83 | **50.0** | **0.5** |
+| round_robin | 0 | 147.5 | 281.25 | 0 | 0 | 0.5 |
+| prefix_aware (sticky) | 0 | 297.5 | 556.25 | 95.83 | 0 | 1.0 |
+| prefix_aware + gate | 1 | 147.5 | 281.25 | 45.83 | 50.0 | 0.5 |
 
-**Sim verdict:** gate **recovers** sticky TTFT to RR-class on the soft-sat model.
+**Sim verdict:** the gate recovers sticky TTFT to round-robin class on the soft-saturation model.
 
-## Live three-way (optional confirm) — `gate_matrix_live.csv`
+## Live three-way
 
-**hardware:** Colab T4 · **vLLM:** 0.26.0 · **replica_mode:** time_sliced_dual · **n:** 24 · streaming TTFT
+Source: `gate_matrix_live.csv`. Hardware: Colab T4, vLLM 0.26.0, `time_sliced_dual`, n=24, streaming TTFT.
 
-| Strategy | load_margin | TTFT p50 | TTFT p95 | hit% | hit_broken% | skew |
+| Strategy | load_margin | TTFT p50 | TTFT p95 | Hit % | Hit broken % | Skew |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | round_robin | 0 | 35.857 | 44.626 | 0 | 0 | 0.5 |
-| prefix_aware (sticky) | 0 | **26.441** | **32.300** | **95.83** | 0 | **1.0** |
-| prefix_aware + gate | 1 | 33.174 | 49.017 | 45.83 | **50.0** | **0.5** |
+| prefix_aware (sticky) | 0 | 26.441 | 32.300 | 95.83 | 0 | 1.0 |
+| prefix_aware + gate | 1 | 33.174 | 49.017 | 45.83 | 50.0 | 0.5 |
 
-**Live verdict: MECHANICS CONFIRMED, TTFT BENEFIT NOT CONFIRMED on this run.**
+**Live verdict: mechanics confirmed, TTFT benefit not confirmed on this run.**
 
-- Gate still fires as designed: `hit_broken` **50%**, skew **1.0 → 0.5** (same shape as sim).
-- On this T4 dual-vLLM run, **sticky was fastest**; gated is ~**1.25×** sticky p50 and between sticky and RR.
-- Differs from Phase 7 live cell (sticky ~1.17× worse than RR) — run variance / warming on time-sliced T4; do not force one narrative.
-- Absolute ms are not comparable to sim soft-sat numbers.
+- The gate fires as designed: `hit_broken=50%`, skew 1.0 -> 0.5, matching the simulation shape.
+- On this T4 dual-vLLM run, sticky was fastest; gated was ~1.25x slower than sticky at p50 and landed between sticky and round-robin.
+- This differs from the Phase 7 live cell (sticky ~1.17x worse than round-robin). Run variance and warming on a time-sliced T4 are plausible; do not force one narrative.
+- Absolute milliseconds are not comparable to the simulation.
 
 ## Honesty
 
-- Heuristic gate ≠ llm-d EPP / real engine TTFT predictor.
-- OTEL `Failed to detach context` noise under TestClient+stream is a known annoyance; CSV still wrote successfully.
-- Router `cache_signal` ≠ vLLM APC.
+- The gate is a heuristic, not llm-d EPP or a real engine TTFT predictor.
+- Router `cache_signal` is not vLLM automatic prefix caching.
+- OTel `Failed to detach context` noise under `TestClient` + streaming is a known annoyance; the CSV still wrote successfully.
 
 ## Reproduce
 

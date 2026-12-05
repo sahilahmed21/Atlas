@@ -30,3 +30,16 @@ def test_observed_fault_fraction_tracks_the_rate():
 
 def test_a_step_does_not_depend_on_other_steps():
     assert fault_for(9, 5, 0.5) == _schedule(9)[5]
+
+
+def test_usage_counts_thinking_tokens_as_output_when_total_exceeds_prompt_plus_completion():
+    from recording import usage_from_json, usage_from_sse
+
+    gemini = {"usage": {"prompt_tokens": 51, "completion_tokens": 24, "total_tokens": 150}}
+    assert usage_from_json(gemini) == (51, 99)  # 24 visible + 75 thinking
+    plain = {"usage": {"prompt_tokens": 5, "completion_tokens": 7, "total_tokens": 12}}
+    assert usage_from_json(plain) == (5, 7)
+    no_total = {"usage": {"prompt_tokens": 5, "completion_tokens": 7}}
+    assert usage_from_json(no_total) == (5, 7)
+    sse = 'data: {"usage": {"prompt_tokens": 51, "completion_tokens": 24, "total_tokens": 150}}\n\n'
+    assert usage_from_sse(sse) == (51, 99)

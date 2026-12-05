@@ -1,0 +1,61 @@
+# Claims and evidence
+
+This page keeps the project honest. Every allowed claim names its artifact and its boundary. If a claim is not in this table, do not make it.
+
+## Allowed claims
+
+| Claim | Evidence | Boundary |
+| --- | --- | --- |
+| Byte-identical replay with zero upstream calls | `evals/demo.py` replays 96/96 trials; `platform/recorder/test_recorder.py` asserts exact response bytes | Gateway output only. An agent's final answer is identical only if the agent is deterministic given those bytes |
+| Idempotent, tenant-scoped run storage | SQLite WAL; `(tenant, run, step)` primary key; canonical request hash; 50-concurrent-run test | One writer thread and one gateway replica per SQLite file |
+| Deterministic fault injection | `fault_for(seed, step, rate)` is pure; applied faults are stored in the step row | Five synthetic failures. No wall-clock latency fault |
+| `pass@k` and `pass^k` with task-level bootstrap CIs | `evals/` and `evals/test_eval_pipeline.py` | Computed on the bundled SQL benchmark with a scripted model, not a real LLM |
+| Paired regression gate | `evals/` gate compares baseline and candidate per task, then bootstrap CIs | Offline scripted scenario; not calibrated against real-model variance |
+| Recorder overhead is small at low concurrency | `benchmarks/recorder_overhead.py`; `results/real/group_commit.json`: added p50 **0.695 ms** at 1 concurrent run, **76.7 ms** at 50; group commit reduced 200 writes at 50 runs from many transactions to 4 | Single machine, in-process ASGI, instant fake upstream. The cost is per-request event-loop CPU, not SQLite commit |
+| Phase 1: naive Hugging Face generation works for short prompts on a 4 GB laptop GPU | `results/phase1/naive_load.csv`: Qwen2.5-0.5B, 23 prompt / 32 new tokens, 19.15 tok/s at 1 stream, 3.46 tok/s at 8; latency cliff >5x at 8 | RTX 3050 Laptop, one model, one prompt shape, one run. Not a throughput win |
+| Phase 3: vLLM is the practical baseline on a T4 | `results/phase3/vllm_load.csv`: 120.3 tok/s at 1, 152.1 at 2, 148.4 at 4, 139.9 at 8; all rows `status=ok` | Colab T4, one model, 23 prompt / 32 new tokens, batch-wall TTFT proxy |
+| Phase 2 simulations show allocator, scheduler, and prefix-cache effects | `results/phase2/*.csv` from `fundamentals/` toy simulators | CPU simulations, not GPU measurements |
+| Phase 5 simulation: naive prefix affinity wins cache hits and can lose latency | `results/phase5/routing_matrix.csv`: high_reuse p50 147.5 ms round-robin vs 297.5 ms prefix-aware; hit 95.83%; skew 1.0 | **Simulation** with soft saturation, not production traffic |
+| Phase 7 live: sticky prefix routing produced cache hits but was slower on that run | `results/phase5-live/routing_matrix_live.csv`: high_reuse p50 28.557 ms round-robin vs 33.320 ms prefix-aware; hit 95.83%; n=24 | Colab T4, time-sliced dual vLLM, one pattern, one run. Direction not universal |
+| Phase 8 live: the load gate fires as designed; TTFT benefit is not confirmed | `results/phase8/gate_matrix_live.csv`: sticky p50 26.441 ms, gated 33.174 ms, round-robin 35.857 ms; gate breaks 50% of hits and restores skew 0.5 | Colab T4, n=24. Mechanics only; no claim that the gate improves TTFT |
+| Provider connectivity spike exposes 429 fragility | `results/real/spike.json`: 3 passed, 5 `provider_error`, 39 requests, 27 errors across 3 SQL tasks | Free-tier Gemini, 8 trials, rate-limited. **Not** an eval result |
+| The project has a tested offline Python codebase | `python -m pytest platform workers benchmarks evals -q`; CI runs the offline suite | GPU experiments under `fundamentals/` are separate |
+
+## Forbidden claims
+
+| Do not say | Why |
+| --- | --- |
+| "Production-ready multi-tenant platform" | No HA, no shared state, no multi-replica recorder, no hardening beyond demo scope |
+| "Real-model `pass^k` evaluated" | The eval uses a scripted model. The Gemini spike is connectivity evidence only |
+| "DistServe / RDMA / multi-node implemented" | No. Those appear only as design directions |
+| "Kubernetes / KEDA autoscaling implemented" | No. Manifests are planning sketches or absent |
+| "Prefix-aware routing improved live latency" | Phase 7 sticky was slower than round-robin; Phase 8 is inconclusive on TTFT |
+| "10/10 at 32 concurrent streams" or "171.81 tok/s decode" | These figures are not in the current artifacts and must not be repeated |
+| "Survives arbitrary agent crashes with a complete run" | Run closure is best-effort in `finally`; a hard process kill can leave a run open |
+| "Recorder overhead is negligible at all concurrency" | It grows with concurrency. Quote the measured condition |
+| "Semantic / LLM-judge grading" | No judge and no hand-labeled failure taxonomy |
+| "Enterprise security" | Demo keys, no secret manager, no audit log, no per-tenant encryption |
+| "RPM is cluster-wide" | Process-local only |
+
+## Evidence map
+
+| Artifact | What it proves |
+| --- | --- |
+| `results/phase1/naive_load.csv` | Naive HF baseline and latency cliff on the laptop GPU |
+| `results/phase2/*.csv` | CPU simulations for allocator, scheduler, prefix cache |
+| `results/phase3/vllm_load.csv` | vLLM baseline on T4 |
+| `results/phase5/routing_matrix.csv` | Routing simulation across four patterns |
+| `results/phase5-live/routing_matrix_live.csv` | Live two-worker routing run |
+| `results/phase8/gate_matrix.csv`, `gate_matrix_live.csv` | Simulated and live load-gate runs |
+| `results/real/group_commit.json` | Recorder overhead and group-commit effect |
+| `results/real/spike.json` | Provider connectivity spike, not an eval |
+| `evals/demo.py` | End-to-end record/replay/fault/gate demonstration |
+
+## How to update this page
+
+1. Add the claim only after the artifact exists and can be rerun.
+2. State the method, sample size, and boundary in the same row.
+3. If a number is a single run or a simulation, say so in the claim itself.
+4. Remove or move a claim to forbidden when its evidence is superseded.
+
+See [RESULTS.md](RESULTS.md) for tables and [LIMITS.md](LIMITS.md) for what is not implemented.

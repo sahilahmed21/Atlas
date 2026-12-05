@@ -1,6 +1,5 @@
 """Offline contract tests for the Phase 3 vLLM load harness (no GPU)."""
 
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 

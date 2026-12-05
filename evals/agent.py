@@ -7,7 +7,9 @@ step is part of the recorded history and a retry must not collide with it.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -30,6 +32,7 @@ TOOLS = [{
     },
 }]
 MAX_CONSECUTIVE_HTTP_ERRORS = 3
+MAX_PROVIDER_RETRIES = 6  # consecutive real provider errors before the run is abandoned
 
 
 @dataclass
@@ -54,14 +57,19 @@ async def run_agent(
     user_tag: str | None = None,
     fault_seed: int | None = None,
     fault_rate: float | None = None,
+    pacer: Any = None,
+    provider_backoff_s: float = 5.0,
 ) -> AgentResult:
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": SYSTEM},
         {"role": "user", "content": question},
     ]
     tags: list[str] = []
-    tool_calls = http_errors = 0
-    for step in range(max_steps):
+    tool_calls = http_errors = provider_errors = requests = turns = 0
+    while turns < max_steps:
+        step, requests = requests, requests + 1  # the step number advances on every request
+        if pacer is not None and mode == "record":
+            await pacer()
         headers = {"Authorization": f"Bearer {api_key}", "x-atlas-mode": mode,
                    "x-atlas-run-id": run_id, "x-atlas-step": str(step)}
         if fault_seed is not None and mode == "record":
@@ -72,6 +80,18 @@ async def run_agent(
             json={"model": model, "messages": messages, "tools": TOOLS, "tool_choice": "auto",
                   "temperature": 0, "user": user_tag or run_id},
         )
+        code = _provider_error_code(res)
+        if code is not None:  # the real provider failed (not an injected fault): retry, do not count a turn
+            tags.append(f"provider_{code}" if code else "provider_error")
+            provider_errors += 1
+            if provider_errors > MAX_PROVIDER_RETRIES:
+                return AgentResult(None, "provider_error", requests, tool_calls,
+                                   _uniq(tags + ["provider_error"]))
+            if mode == "record":
+                await asyncio.sleep(provider_backoff_s * provider_errors)
+            continue
+        provider_errors = 0
+        turns += 1
         try:
             if res.status_code != 200:
                 raise ValueError(f"http {res.status_code}")
@@ -79,16 +99,16 @@ async def run_agent(
             http_errors = 0
         except (ValueError, KeyError, IndexError):
             if mode == "replay":  # a replay that cannot be served is a divergence, not a retry
-                return AgentResult(None, "replay_error", step + 1, tool_calls, tags + ["replay_error"])
+                return AgentResult(None, "replay_error", requests, tool_calls, tags + ["replay_error"])
             tags.append("http_error" if res.status_code != 200 else "malformed_response")
             http_errors += 1
             if http_errors >= MAX_CONSECUTIVE_HTTP_ERRORS:
-                return AgentResult(None, "http_error", step + 1, tool_calls, _uniq(tags + ["http_error"]))
+                return AgentResult(None, "http_error", requests, tool_calls, _uniq(tags + ["http_error"]))
             continue
 
         calls = message.get("tool_calls")
         if not calls:
-            return AgentResult(message.get("content"), "answered", step + 1, tool_calls, _uniq(tags))
+            return AgentResult(message.get("content"), "answered", requests, tool_calls, _uniq(tags))
         messages.append(message)
         for call in calls:
             tool_calls += 1
@@ -101,7 +121,23 @@ async def run_agent(
             if '"error"' in output:
                 tags.append("tool_error")
             messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": output})
-    return AgentResult(None, "max_steps", max_steps, tool_calls, _uniq(tags + ["max_steps"]))
+    return AgentResult(None, "max_steps", requests, tool_calls, _uniq(tags + ["max_steps"]))
+
+
+def _provider_error_code(res: httpx.Response) -> str | None:
+    """'429' / '503' for a real upstream failure relayed by the gateway, '' when the code is
+    unknown, None when the response is not a provider error. Injected faults are not provider
+    errors: the gateway returns them directly (429/503/504 or a 200 with a broken body)."""
+    if res.status_code != 502:
+        return None
+    try:
+        err = res.json()["error"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    if err.get("type") != "upstream_error":
+        return None
+    match = re.search(r"Worker error: (\d+)", err.get("message", ""))
+    return match.group(1) if match else ""
 
 
 def _uniq(tags: list[str]) -> list[str]:

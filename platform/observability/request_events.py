@@ -84,7 +84,9 @@ class RequestEventLog:
                 for e in self._buf
                 if e.id > after and (tenant_id is None or e.tenant_id == tenant_id)
             ]
-            if limit >= 0:
+            if limit == 0:
+                rows = []
+            elif limit > 0:
                 rows = rows[-limit:]
             return [e.as_public_dict() for e in rows]
 

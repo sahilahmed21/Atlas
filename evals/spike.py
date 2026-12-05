@@ -1,0 +1,118 @@
+"""Provider spike: does a real OpenAI-compatible provider work through the gateway?
+
+    GEMINI_API_KEY=... python evals/spike.py [model] [tasks] [trials]
+
+Checks: upstream auth via the gateway's api_key_env, tool-call round trip, whether repeated
+runs differ, and what the provider's rate limits do. Strictly sequential, hard-capped request
+count. The key is read from the environment by the gateway and is never printed or stored.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+for sub in ("platform/gateway", "platform/tenant", "platform/registry", "platform/router",
+            "platform/observability", "platform/recorder", "workers", "evals"):
+    sys.path.insert(0, str(ROOT / sub))
+
+import httpx  # noqa: E402
+
+from agent import run_agent  # noqa: E402
+from app import create_app  # noqa: E402
+from dataset import DEFAULT_SEED, build_db  # noqa: E402
+from pacing import Pacer  # noqa: E402
+from recorder import Recorder  # noqa: E402
+from sql_tool import SqlTool  # noqa: E402
+from tasks import TASKS, grade, ground_truth  # noqa: E402
+
+BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+KEY_ENV = "GEMINI_API_KEY"
+TENANT, GW_KEY = "evals", "sk-spike"
+MAX_REQUESTS = 40  # hard stop for the whole spike
+RPM = 5  # provider limit being paced against (free tier)
+
+
+async def main(model: str, n_tasks: int, trials: int) -> dict:
+    with tempfile.TemporaryDirectory() as tmp:
+        wd = Path(tmp)
+        (wd / "t.yaml").write_text(
+            f"tenants:\n  - id: {TENANT}\n    api_key: {GW_KEY}\n    rpm_limit: 1000000\n"
+            f"    record_allowed: true\n    allowed_models: [{model}]\n", encoding="utf-8")
+        (wd / "w.yaml").write_text(
+            f"workers:\n  - id: provider\n    model: {model}\n    base_url: {BASE_URL}\n"
+            f"    api_key_env: {KEY_ENV}\n", encoding="utf-8")
+        db = build_db(wd / "data.db", DEFAULT_SEED)
+        tool, truth = SqlTool(db), ground_truth(db)
+        rec = Recorder(wd / "runs.db")
+        app = create_app(tenants_path=wd / "t.yaml", workers_path=wd / "w.yaml", recorder=rec)
+        runs = []
+        pacer = Pacer(rpm=RPM)
+        try:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                         base_url="http://gw", timeout=120) as client:
+                for task in TASKS[:n_tasks]:
+                    for trial in range(trials):
+                        run_id = f"spike/{task.id}/{trial}"
+                        t0 = time.perf_counter()
+                        res = await run_agent(client, model=model, question=task.question,
+                                              tool=tool, run_id=run_id, api_key=GW_KEY,
+                                              pacer=pacer, provider_backoff_s=15)
+                        wall = time.perf_counter() - t0
+                        run = await rec.get_run(TENANT, run_id)
+                        steps = run["steps"]
+                        errors = []
+                        for s in steps:
+                            if s["outcome"] != "ok":
+                                full = await rec.get_step(TENANT, run_id, s["step"])
+                                errors.append(json.loads(full.resp_body)["error"]["message"])
+                        runs.append({
+                            "errors": errors,
+                            "task": task.id, "trial": trial, "status": res.status,
+                            "passed": res.status == "answered" and grade(truth[task.id], res.final_text),
+                            "tags": res.tags, "requests": res.requests, "tool_calls": res.tool_calls,
+                            "wall_s": round(wall, 2),
+                            "req_hashes": [s["req_hash"] for s in steps],
+                            "outcomes": [s["outcome"] for s in steps],
+                            "prompt_tokens": sum(s["prompt_tokens"] or 0 for s in steps),
+                            "completion_tokens": sum(s["completion_tokens"] or 0 for s in steps),
+                            "completion_ms": [round(s["completion_ms"] or 0) for s in steps],
+                        })
+                        if sum(r["requests"] for r in runs) >= MAX_REQUESTS:
+                            raise SystemExit(f"stopped: request cap {MAX_REQUESTS} reached")
+        finally:
+            rec.close()
+    by_task: dict[str, list] = {}
+    for r in runs:
+        by_task.setdefault(r["task"], []).append(r["req_hashes"])
+    return {
+        "model": model, "runs": runs,
+        "requests": sum(r["requests"] for r in runs),
+        "errors": sum(o != "ok" for r in runs for o in r["outcomes"]),
+        "prompt_tokens": sum(r["prompt_tokens"] for r in runs),
+        "completion_tokens": sum(r["completion_tokens"] for r in runs),
+        "repeat_runs_differ": {t: len({tuple(h) for h in hs}) > 1 for t, hs in by_task.items()},
+    }
+
+
+if __name__ == "__main__":
+    import os
+
+    if not os.environ.get(KEY_ENV):
+        raise SystemExit(f"set {KEY_ENV} first")
+    out = asyncio.run(main(sys.argv[1] if len(sys.argv) > 1 else "gemini-3.8-flash",
+                           int(sys.argv[2]) if len(sys.argv) > 2 else 3,
+                           int(sys.argv[3]) if len(sys.argv) > 3 else 2))
+    dest = ROOT / "results" / "real"
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / "spike.json").write_text(json.dumps(out, indent=2), encoding="utf-8")
+    print(json.dumps({k: v for k, v in out.items() if k != "runs"}, indent=2))
+    for r in out["runs"]:
+        print(r["task"], r["trial"], r["status"], "pass" if r["passed"] else "FAIL", r["tags"],
+              "req", r["requests"], "tok", r["prompt_tokens"], r["completion_tokens"],
+              "ms", r["completion_ms"], r["outcomes"], r["errors"])

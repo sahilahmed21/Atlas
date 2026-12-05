@@ -18,7 +18,8 @@ from dataclasses import astuple, dataclass, fields
 from pathlib import Path
 from typing import Any, Callable
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+MAX_BATCH = 128  # most queued operations folded into one transaction
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -49,6 +50,7 @@ CREATE TABLE IF NOT EXISTS steps (
     PRIMARY KEY (tenant_id, run_id, step),
     FOREIGN KEY (tenant_id, run_id) REFERENCES runs (tenant_id, run_id) ON DELETE CASCADE
 ) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS steps_by_run ON steps (tenant_id, run_id, step);
 """
 
 
@@ -99,8 +101,10 @@ def _row_to_step(row: tuple) -> Step:
 
 class Recorder:
     def __init__(self, path: str | Path, max_queue: int = 1000) -> None:
+        self.commits = 0  # write transactions committed (batches), for tests and metrics
         self._q: queue.Queue = queue.Queue(maxsize=max_queue)
         self._ready = threading.Event()
+        self._closing = threading.Event()
         self._init_error: BaseException | None = None
         self._thread = threading.Thread(
             target=self._writer, args=(str(path),), daemon=True, name="atlas-recorder"
@@ -123,7 +127,13 @@ class Recorder:
                 raise RuntimeError(
                     f"recorder db schema v{version} is newer than this build (v{SCHEMA_VERSION})"
                 )
-            conn.executescript(_SCHEMA)
+            if version < 1:
+                conn.executescript(_SCHEMA)
+            elif version < 2:
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS steps_by_run "
+                    "ON steps (tenant_id, run_id, step)"
+                )
             conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         except BaseException as exc:  # surfaced to the constructor
             self._init_error = exc
@@ -132,27 +142,66 @@ class Recorder:
         self._ready.set()
         try:
             while True:
-                item = self._q.get()
+                try:
+                    item = self._q.get(timeout=0.1)
+                except queue.Empty:
+                    if self._closing.is_set():
+                        return
+                    continue
                 if item is None:
                     return
-                fn, fut, loop, write = item
-                try:
-                    if write:
-                        conn.execute("BEGIN IMMEDIATE")
-                        try:
-                            result = fn(conn)
-                            conn.execute("COMMIT")
-                        except BaseException:
-                            conn.execute("ROLLBACK")
-                            raise
-                    else:  # reads need no write transaction (autocommit SELECT)
-                        result = fn(conn)
-                except Exception as exc:
-                    self._resolve(fut, loop, error=exc)
-                else:
-                    self._resolve(fut, loop, result=result)
+                batch, stop = [item], False
+                while len(batch) < MAX_BATCH:  # group commit: take whatever is already queued
+                    try:
+                        nxt = self._q.get_nowait()
+                    except queue.Empty:
+                        break
+                    if nxt is None:
+                        stop = True
+                        break
+                    batch.append(nxt)
+                self._run_batch(conn, batch)
+                if stop:
+                    return
         finally:
             conn.close()
+
+    def _run_batch(self, conn: sqlite3.Connection, batch: list) -> None:
+        """One transaction for every write in the batch; a SAVEPOINT per write keeps a failing
+        write from rolling back its neighbours. Callers are answered only after COMMIT."""
+        outcomes, in_tx = [], False
+        for fn, fut, loop, write in batch:
+            try:
+                if write:
+                    if not in_tx:
+                        conn.execute("BEGIN IMMEDIATE")
+                        in_tx = True
+                    conn.execute("SAVEPOINT w")
+                    try:
+                        result = fn(conn)
+                        conn.execute("RELEASE w")
+                    except BaseException:
+                        conn.execute("ROLLBACK TO w")
+                        conn.execute("RELEASE w")
+                        raise
+                else:  # reads need no write transaction
+                    result = fn(conn)
+            except Exception as exc:
+                outcomes.append((fut, loop, None, exc, write))
+            else:
+                outcomes.append((fut, loop, result, None, write))
+        commit_error = None
+        if in_tx:
+            try:
+                conn.execute("COMMIT")
+                self.commits += 1
+            except Exception as exc:
+                commit_error = exc
+                conn.execute("ROLLBACK")
+        for fut, loop, result, error, write in outcomes:
+            if commit_error is not None and write and error is None:
+                error = commit_error  # the write did not become durable
+            self._resolve(fut, loop, result=result, error=error)
 
     @staticmethod
     def _resolve(fut, loop, result: Any = None, error: Exception | None = None) -> None:
@@ -185,7 +234,14 @@ class Recorder:
         return await fut
 
     def close(self) -> None:
-        self._q.put(None)
+        """Stop accepting work, drain what is queued, then stop the writer."""
+        if self._closing.is_set():
+            return
+        self._closing.set()
+        try:
+            self._q.put_nowait(None)
+        except queue.Full:
+            pass  # the writer exits after draining once it notices _closing
         self._thread.join(timeout=10)
 
     # --- public API -----------------------------------------------------------------------
@@ -237,8 +293,12 @@ class Recorder:
 
         return await self._submit(fn, write=True)
 
-    def mark_incomplete(self, tenant_id: str, run_id: str) -> None:
-        """Fire-and-forget (safe from a cancelled request): flag a run whose step was lost."""
+    def mark_incomplete(self, tenant_id: str, run_id: str) -> bool:
+        """Best-effort flag for a run whose step was lost.
+
+        Never blocks the request path and never raises when the queue is full; the caller is
+        already on a cancelled/disconnected stream and should not be delayed by a full recorder.
+        """
 
         def fn(conn):
             conn.execute(
@@ -252,9 +312,10 @@ class Recorder:
             )
 
         try:
-            self._q.put((fn, None, None, True), timeout=1.0)
+            self._q.put_nowait((fn, None, None, True))
         except queue.Full:
-            raise RecorderBusy("recorder queue is full") from None
+            return False
+        return True
 
     async def close_run(self, tenant_id: str, run_id: str) -> str | None:
         """open -> closed. incomplete/closed stay as they are. None if the run is unknown."""
@@ -283,7 +344,21 @@ class Recorder:
 
         return await self._submit(fn, write=True)
 
-    async def get_run(self, tenant_id: str, run_id: str) -> dict[str, Any] | None:
+    async def get_run(
+        self,
+        tenant_id: str,
+        run_id: str,
+        *,
+        limit: int = 50,
+        after_step: int = -1,
+    ) -> dict[str, Any] | None:
+        """Return a run and a page of step summaries ordered by step.
+
+        `limit=0` returns no steps; `has_more`/`next_step` let a caller page without guessing.
+        """
+        limit = max(0, min(int(limit), 500))
+        after_step = max(-1, int(after_step))
+
         def fn(conn):
             run = conn.execute(
                 "SELECT status, created_at FROM runs WHERE tenant_id=? AND run_id=?",
@@ -291,19 +366,26 @@ class Recorder:
             ).fetchone()
             if run is None:
                 return None
+            fetch_limit = limit + 1 if limit > 0 else 1
             rows = conn.execute(
                 f"SELECT {', '.join(_SUMMARY_COLS)} FROM steps "
-                "WHERE tenant_id=? AND run_id=? ORDER BY step",
-                (tenant_id, run_id),
+                "WHERE tenant_id=? AND run_id=? AND step > ? "
+                "ORDER BY step LIMIT ?",
+                (tenant_id, run_id, after_step, fetch_limit),
             ).fetchall()
+            has_more = len(rows) > limit if limit > 0 else bool(rows)
+            rows = rows[:limit]
+            steps = [
+                {**dict(zip(_SUMMARY_COLS, r)), "is_stream": bool(r[_SUMMARY_COLS.index("is_stream")])}
+                for r in rows
+            ]
             return {
                 "run_id": run_id,
                 "status": run[0],
                 "created_at": run[1],
-                "steps": [
-                    {**dict(zip(_SUMMARY_COLS, r)), "is_stream": bool(r[_SUMMARY_COLS.index("is_stream")])}
-                    for r in rows
-                ],
+                "steps": steps,
+                "has_more": has_more,
+                "next_step": steps[-1]["step"] if steps else after_step,
             }
 
         return await self._submit(fn)

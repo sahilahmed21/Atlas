@@ -117,7 +117,11 @@ def usage_from_json(body: dict[str, Any]) -> tuple[int | None, int | None]:
     usage = body.get("usage") if isinstance(body, dict) else None
     if not isinstance(usage, dict):
         return None, None
-    return usage.get("prompt_tokens"), usage.get("completion_tokens")
+    prompt, completion, total = usage.get("prompt_tokens"), usage.get("completion_tokens"), usage.get("total_tokens")
+    # Some providers (Gemini) bill reasoning tokens as output but leave them out of completion_tokens.
+    if all(isinstance(v, int) for v in (prompt, completion, total)) and total > prompt + completion:
+        completion = total - prompt
+    return prompt, completion
 
 
 def usage_from_sse(text: str) -> tuple[int | None, int | None]:

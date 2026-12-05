@@ -14,6 +14,7 @@ def _tenants(path: Path) -> Path:
         "  - id: demo\n"
         "    api_key: sk-atlas-demo-key\n"
         "    rpm_limit: 100\n"
+        "    admin: true\n"
         "    allowed_models:\n"
         f"      - {MODEL}\n",
         encoding="utf-8",

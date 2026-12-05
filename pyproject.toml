@@ -44,6 +44,13 @@ gpu = []
 package = false
 default-groups = ["dev"]
 
+[tool.ruff]
+line-length = 100
+extend-exclude = ["models", "results", "notebooks"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+
 # package=false layout: each fundamentals/platform dir is importable by basename
 [tool.pytest.ini_options]
 pythonpath = [

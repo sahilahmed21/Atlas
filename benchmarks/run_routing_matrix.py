@@ -21,10 +21,10 @@ for _p in (
 ):
     sys.path.insert(0, str(ROOT / _p))
 
-from fastapi.testclient import TestClient
+from fastapi.testclient import TestClient  # noqa: E402
 
-from fake_worker import SimulatedWorkerClient
-from traffic import MODEL, build_trace
+from fake_worker import SimulatedWorkerClient  # noqa: E402
+from traffic import MODEL, build_trace  # noqa: E402
 
 DEFAULT_OUT = ROOT / "results" / "phase5" / "routing_matrix.csv"
 DEFAULT_LIVE_OUT = ROOT / "results" / "phase5-live" / "routing_matrix_live.csv"

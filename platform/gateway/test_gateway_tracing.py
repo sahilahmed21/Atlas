@@ -77,6 +77,20 @@ def test_stream_request_span_finishes_after_stream_ends(tmp_path: Path, exporter
     assert span.end_time is not None
 
 
+def test_traceparent_header_links_gateway_span(tmp_path: Path, exporter):
+    trace_id = "4bf92f3577b34da6a3ce929d0e0e4736"
+    parent_span_id = "00f067aa0ba902b7"
+    headers = {**AUTH, "traceparent": f"00-{trace_id}-{parent_span_id}-01"}
+
+    client = _client(tmp_path)
+    assert client.post("/v1/chat/completions", headers=headers, json=BODY).status_code == 200
+
+    (span,) = _chat_spans(exporter)
+    assert format(span.context.trace_id, "032x") == trace_id
+    assert span.parent is not None
+    assert span.parent.span_id == int(parent_span_id, 16)
+
+
 def test_tracing_is_a_noop_when_not_configured(tmp_path: Path):
     import otel_hooks
 

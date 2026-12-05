@@ -17,6 +17,8 @@ class Tenant:
     allowed_models: list[str]
     # Stored runs contain prompt/response text, so recording and replay are opt-in per tenant.
     record_allowed: bool = False
+    # Admin tenants may read /metrics; normal tenants may not.
+    admin: bool = False
 
 
 def load_tenants(path: str | Path) -> list[Tenant]:
@@ -30,6 +32,7 @@ def load_tenants(path: str | Path) -> list[Tenant]:
                 rpm_limit=int(row.get("rpm_limit", 60)),
                 allowed_models=[str(m) for m in (row.get("allowed_models") or [])],
                 record_allowed=row.get("record_allowed", False) is True,
+                admin=row.get("admin", False) is True,
             )
         )
     return out

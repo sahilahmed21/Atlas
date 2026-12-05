@@ -1,0 +1,284 @@
+{
+  "model": "gemini-3.5-flash",
+  "runs": [
+    {
+      "errors": [],
+      "task": "customers_in_north",
+      "trial": 0,
+      "status": "answered",
+      "passed": true,
+      "tags": [],
+      "requests": 3,
+      "tool_calls": 2,
+      "wall_s": 25.58,
+      "req_hashes": [
+        "fe137593b252f08a532dc371f091dc8f0431d7577aca3889695a1e7b52d73607",
+        "fff265378e81e162b949cb6ce4b771a649e61da83d6cc53ae48a0cb52d789137",
+        "82ef4e67e64c5e4062da7102be039b8faca3a5fa8c34099f7305474ece3ab629"
+      ],
+      "outcomes": [
+        "ok",
+        "ok",
+        "ok"
+      ],
+      "prompt_tokens": 907,
+      "completion_tokens": 238,
+      "completion_ms": [
+        2448,
+        1664,
+        1569
+      ]
+    },
+    {
+      "errors": [],
+      "task": "customers_in_north",
+      "trial": 1,
+      "status": "answered",
+      "passed": true,
+      "tags": [],
+      "requests": 3,
+      "tool_calls": 2,
+      "wall_s": 36.07,
+      "req_hashes": [
+        "bcfe01ff5400cc240ead1ce411fab0f43e1708aa8e80e8fb4570bebcc0da7975",
+        "dc5950a6d08a7dd5a41903620c4a20c82053ad8a7e03315786bb1520d726d15e",
+        "1dbf4cbc09e55584ce1471d94814f1b87ea843bb81349962d11bd802e28907cd"
+      ],
+      "outcomes": [
+        "ok",
+        "ok",
+        "ok"
+      ],
+      "prompt_tokens": 895,
+      "completion_tokens": 227,
+      "completion_ms": [
+        1431,
+        1606,
+        1654
+      ]
+    },
+    {
+      "errors": [],
+      "task": "customers_in_south",
+      "trial": 0,
+      "status": "answered",
+      "passed": true,
+      "tags": [],
+      "requests": 4,
+      "tool_calls": 3,
+      "wall_s": 47.61,
+      "req_hashes": [
+        "a578b85aa96decb544e08444d1842aef431b3b5d0be400f0c18637a7332f7945",
+        "fd75089aa23c6fd32521bb5c50fac61e0cfa0d51bd77b01a466a971176fa895b",
+        "fb18cd5e9d693bad5e3ee60f8d5e7fac701c56c0f9f8230ad97ed608cd78c721",
+        "000e770af681c69c9a1080e0c3d739912361b652e1de60f29f63c09e1406212c"
+      ],
+      "outcomes": [
+        "ok",
+        "ok",
+        "ok",
+        "ok"
+      ],
+      "prompt_tokens": 1392,
+      "completion_tokens": 226,
+      "completion_ms": [
+        1754,
+        1531,
+        1185,
+        1252
+      ]
+    },
+    {
+      "errors": [
+        "Worker error: 429",
+        "Worker error: 429",
+        "Worker error: 429",
+        "Worker error: 429",
+        "Worker error: 429",
+        "Worker error: 429",
+        "Worker error: 429"
+      ],
+      "task": "customers_in_south",
+      "trial": 1,
+      "status": "provider_error",
+      "passed": false,
+      "tags": [
+        "provider_429",
+        "provider_error"
+      ],
+      "requests": 8,
+      "tool_calls": 1,
+      "wall_s": 340.17,
+      "req_hashes": [
+        "020e124999bc1b9ce71c57f378fa1b6df61823ce41484861bfe484a8490fe1b9",
+        "a58bd538ccc7bfc6134fc16ce9e6d5d443427828b0891e5981bb7ea104faaf0b",
+        "a58bd538ccc7bfc6134fc16ce9e6d5d443427828b0891e5981bb7ea104faaf0b",
+        "a58bd538ccc7bfc6134fc16ce9e6d5d443427828b0891e5981bb7ea104faaf0b",
+        "a58bd538ccc7bfc6134fc16ce9e6d5d443427828b0891e5981bb7ea104faaf0b",
+        "a58bd538ccc7bfc6134fc16ce9e6d5d443427828b0891e5981bb7ea104faaf0b",
+        "a58bd538ccc7bfc6134fc16ce9e6d5d443427828b0891e5981bb7ea104faaf0b",
+        "a58bd538ccc7bfc6134fc16ce9e6d5d443427828b0891e5981bb7ea104faaf0b"
+      ],
+      "outcomes": [
+        "ok",
+        "error",
+        "error",
+        "error",
+        "error",
+        "error",
+        "error",
+        "error"
+      ],
+      "prompt_tokens": 180,
+      "completion_tokens": 111,
+      "completion_ms": [
+        1475,
+        329,
+        306,
+        337,
+        375,
+        306,
+        385,
+        329
+      ]
+    },
+    {
+      "errors": [
+        "Worker error: 429",
+        "Worker error: 429",
+        "Worker error: 429",
+        "Worker error: 429",
+        "Worker error: 429",
+        "Worker error: 429",
+        "Worker error: 429",
+        "Worker error: 429",
+        "Worker error: 429",
+        "Worker error: 429",
+        "Worker error: 429",
+        "Worker error: 429",
+        "Worker error: 429"
+      ],
+      "task": "customers_in_east",
+      "trial": 0,
+      "status": "provider_error",
+      "passed": false,
+      "tags": [
+        "provider_429",
+        "provider_error"
+      ],
+      "requests": 14,
+      "tool_calls": 1,
+      "wall_s": 658.11,
+      "req_hashes": [
+        "377e8c6f8b363bba1f5db023e05b49978c697a15069e3586f66a59eff3cb35e9",
+        "377e8c6f8b363bba1f5db023e05b49978c697a15069e3586f66a59eff3cb35e9",
+        "377e8c6f8b363bba1f5db023e05b49978c697a15069e3586f66a59eff3cb35e9",
+        "377e8c6f8b363bba1f5db023e05b49978c697a15069e3586f66a59eff3cb35e9",
+        "377e8c6f8b363bba1f5db023e05b49978c697a15069e3586f66a59eff3cb35e9",
+        "377e8c6f8b363bba1f5db023e05b49978c697a15069e3586f66a59eff3cb35e9",
+        "377e8c6f8b363bba1f5db023e05b49978c697a15069e3586f66a59eff3cb35e9",
+        "9942164475a5ce6e5fe205493b24a266a8efe2d69b7254767d94f2d14583805f",
+        "9942164475a5ce6e5fe205493b24a266a8efe2d69b7254767d94f2d14583805f",
+        "9942164475a5ce6e5fe205493b24a266a8efe2d69b7254767d94f2d14583805f",
+        "9942164475a5ce6e5fe205493b24a266a8efe2d69b7254767d94f2d14583805f",
+        "9942164475a5ce6e5fe205493b24a266a8efe2d69b7254767d94f2d14583805f",
+        "9942164475a5ce6e5fe205493b24a266a8efe2d69b7254767d94f2d14583805f",
+        "9942164475a5ce6e5fe205493b24a266a8efe2d69b7254767d94f2d14583805f"
+      ],
+      "outcomes": [
+        "error",
+        "error",
+        "error",
+        "error",
+        "error",
+        "error",
+        "ok",
+        "error",
+        "error",
+        "error",
+        "error",
+        "error",
+        "error",
+        "error"
+      ],
+      "prompt_tokens": 180,
+      "completion_tokens": 94,
+      "completion_ms": [
+        321,
+        313,
+        304,
+        337,
+        423,
+        343,
+        1634,
+        320,
+        312,
+        302,
+        323,
+        343,
+        342,
+        329
+      ]
+    },
+    {
+      "errors": [
+        "Worker error: 429",
+        "Worker error: 429",
+        "Worker error: 429",
+        "Worker error: 429",
+        "Worker error: 429",
+        "Worker error: 429",
+        "Worker error: 429"
+      ],
+      "task": "customers_in_east",
+      "trial": 1,
+      "status": "provider_error",
+      "passed": false,
+      "tags": [
+        "provider_429",
+        "provider_error"
+      ],
+      "requests": 7,
+      "tool_calls": 0,
+      "wall_s": 329.4,
+      "req_hashes": [
+        "1362655e5506fc3ee5577c5643681af59751192037972d22daed94155e49aca6",
+        "1362655e5506fc3ee5577c5643681af59751192037972d22daed94155e49aca6",
+        "1362655e5506fc3ee5577c5643681af59751192037972d22daed94155e49aca6",
+        "1362655e5506fc3ee5577c5643681af59751192037972d22daed94155e49aca6",
+        "1362655e5506fc3ee5577c5643681af59751192037972d22daed94155e49aca6",
+        "1362655e5506fc3ee5577c5643681af59751192037972d22daed94155e49aca6",
+        "1362655e5506fc3ee5577c5643681af59751192037972d22daed94155e49aca6"
+      ],
+      "outcomes": [
+        "error",
+        "error",
+        "error",
+        "error",
+        "error",
+        "error",
+        "error"
+      ],
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "completion_ms": [
+        350,
+        471,
+        365,
+        368,
+        363,
+        339,
+        375
+      ]
+    }
+  ],
+  "requests": 39,
+  "errors": 27,
+  "prompt_tokens": 3554,
+  "completion_tokens": 896,
+  "repeat_runs_differ": {
+    "customers_in_north": true,
+    "customers_in_south": true,
+    "customers_in_east": true
+  }
+}

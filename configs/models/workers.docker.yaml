@@ -1,0 +1,8 @@
+# OpenAI-compatible workers reachable from the Docker host.
+workers:
+  - id: worker-a
+    model: Qwen/Qwen2.5-0.5B-Instruct
+    base_url: http://host.docker.internal:8001/v1
+  - id: worker-b
+    model: Qwen/Qwen2.5-0.5B-Instruct
+    base_url: http://host.docker.internal:8002/v1

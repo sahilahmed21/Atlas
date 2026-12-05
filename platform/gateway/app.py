@@ -6,9 +6,11 @@ import asyncio
 import inspect
 import json
 import logging
+import math
 import os
 import threading
 import time
+from collections import OrderedDict, deque
 from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
 from typing import Any, Callable
@@ -22,7 +24,13 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from atlas_metrics import AtlasMetrics
 from openai_worker_client import OpenAIWorkerClient
-from otel_hooks import begin_chat_span, configure_tracing
+from otel_hooks import (
+    begin_chat_span,
+    configure_tracing,
+    extract_parent_context,
+    set_gen_ai_response,
+    shutdown_tracing,
+)
 from recorder import Recorder, RunClosed, Step, StepConflict
 from recording import (
     fault_for,
@@ -39,6 +47,10 @@ from tenants import authenticate, load_tenants
 from workers_registry import load_workers, resolve_workers
 
 log = logging.getLogger("atlas.gateway")
+
+MAX_BODY_BYTES = 1024 * 1024
+MAX_PREFIX_OWNERS = 4096
+SERVED_WINDOW_S = 60.0
 
 
 def _error(
@@ -94,6 +106,28 @@ def _validate_chat_body(body: Any) -> str | None:
     return None
 
 
+async def _read_json_body(
+    request: Request, max_bytes: int
+) -> tuple[Any | None, JSONResponse | None]:
+    """Read a JSON body with a hard byte cap, including chunked bodies without Content-Length."""
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > max_bytes:
+                return None, _error(413, "Request body too large", "request_too_large")
+        except ValueError:
+            return None, _error(400, "Invalid Content-Length header")
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > max_bytes:
+            return None, _error(413, "Request body too large", "request_too_large")
+        data.extend(chunk)
+    try:
+        return json.loads(data.decode("utf-8")), None
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None, _error(400, "Invalid request body")
+
+
 def create_app(
     *,
     tenants_path: str | Path,
@@ -107,6 +141,7 @@ def create_app(
     allow_query_key: bool = False,
     recorder: Recorder | None = None,
     record_max_bytes: int = 8 * 1024 * 1024,
+    max_body_bytes: int = MAX_BODY_BYTES,
 ) -> FastAPI:
     tenants = load_tenants(tenants_path)
     workers = load_workers(workers_path)
@@ -152,25 +187,39 @@ def create_app(
         if cache_signal != "miss":
             return
         with route_lock:
-            # ponytail: no eviction; add LRU if unique-prefix map growth matters
-            app.state.prefix_owners[prefix_key] = worker_id
+            owners = app.state.prefix_owners
+            owners[prefix_key] = worker_id
+            owners.move_to_end(prefix_key)
+            while len(owners) > MAX_PREFIX_OWNERS:
+                owners.popitem(last=False)
 
     def _route_loads() -> dict[str, int]:
-        """In-flight + optional soft served pressure when load gate is on."""
+        """In-flight + optional decaying served pressure when load gate is on."""
         with route_lock:
             out = dict(app.state.loads)
             if load_margin > 0:
-                for wid, n in app.state.served_counts.items():
-                    out[wid] = out.get(wid, 0) + int(n)
+                now = time.monotonic()
+                cutoff = now - SERVED_WINDOW_S
+                for wid in list(app.state.served_counts):
+                    hits = app.state.served_counts[wid]
+                    while hits and hits[0] <= cutoff:
+                        hits.popleft()
+                    if not hits:
+                        app.state.served_counts.pop(wid, None)
+                    else:
+                        out[wid] = out.get(wid, 0) + len(hits)
             return out
 
     def _served_inc(worker_id: str) -> None:
         if load_margin <= 0:
             return
         with route_lock:
-            app.state.served_counts[worker_id] = (
-                app.state.served_counts.get(worker_id, 0) + 1
-            )
+            now = time.monotonic()
+            hits = app.state.served_counts.setdefault(worker_id, deque())
+            hits.append(now)
+            cutoff = now - SERVED_WINDOW_S
+            while hits and hits[0] <= cutoff:
+                hits.popleft()
 
     def _stored_response(stored: Step, tenant_id: str, replayed: bool = True) -> Response:
         """Serve a recorded step exactly as it was sent the first time (no upstream involved)."""
@@ -341,17 +390,20 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        yield
-        if recorder is not None:
-            recorder.close()
-        with cache_lock:
-            for c in client_cache.values():
-                close = getattr(c, "close", None)
-                if close is None:
-                    continue
-                result = close()
-                if inspect.isawaitable(result):
-                    await result
+        try:
+            yield
+        finally:
+            if recorder is not None:
+                recorder.close()
+            with cache_lock:
+                for c in client_cache.values():
+                    close = getattr(c, "close", None)
+                    if close is None:
+                        continue
+                    result = close()
+                    if inspect.isawaitable(result):
+                        await result
+            shutdown_tracing()
 
     app = FastAPI(title="Atlas gateway", version="0.1.0", lifespan=lifespan)
     app.state.tenants = tenants
@@ -359,7 +411,9 @@ def create_app(
     app.state.router_impl = router
     app.state.strategy = strategy
     app.state.loads = loads or {}
-    app.state.prefix_owners = prefix_owners or {}
+    app.state.prefix_owners = OrderedDict(prefix_owners or {})
+    while len(app.state.prefix_owners) > MAX_PREFIX_OWNERS:
+        app.state.prefix_owners.popitem(last=False)
     app.state.metrics = metrics
     app.state.load_margin = load_margin
     app.state.served_counts = {}
@@ -370,12 +424,29 @@ def create_app(
 
     @app.get("/metrics")
     def prometheus_metrics(authorization: str | None = Header(default=None)):
-        if authenticate(tenants, _bearer(authorization)) is None:
+        tenant = authenticate(tenants, _bearer(authorization))
+        if tenant is None:
             return _error(401, "Invalid API key", "authentication_error")
+        if not tenant.admin:
+            return _error(403, "Admin scope required", "permission_error")
         return Response(
             content=generate_latest(metrics.registry),
             media_type=CONTENT_TYPE_LATEST,
         )
+
+    @app.get("/v1/models")
+    def list_models(authorization: str | None = Header(default=None)):
+        tenant = authenticate(tenants, _bearer(authorization))
+        if tenant is None:
+            return _error(401, "Invalid API key", "authentication_error")
+        models = sorted({w.model for w in workers if w.model in tenant.allowed_models})
+        return {
+            "object": "list",
+            "data": [
+                {"id": model, "object": "model", "created": 0, "owned_by": "atlas"}
+                for model in models
+            ],
+        }
 
     @app.get("/atlas/snapshot")
     def atlas_snapshot(
@@ -456,12 +527,19 @@ def create_app(
         return {"run_id": run_id, "status": status}
 
     @app.get("/atlas/runs/{run_id:path}")
-    async def get_run(run_id: str, authorization: str | None = Header(default=None)):
+    async def get_run(
+        run_id: str,
+        authorization: str | None = Header(default=None),
+        limit: int = Query(default=50, ge=0, le=500),
+        after_step: int = Query(default=-1, ge=-1),
+    ):
         tenant, err = _run_access(authorization)
         if err is not None:
             return err
         try:
-            run = await recorder.get_run(tenant.id, run_id)
+            run = await recorder.get_run(
+                tenant.id, run_id, limit=limit, after_step=after_step
+            )
         except Exception as exc:
             return _recorder_failure(exc)
         if run is None:
@@ -477,10 +555,9 @@ def create_app(
         if tenant is None:
             return _error(401, "Invalid API key", "authentication_error")
 
-        try:
-            body = await request.json()
-        except ValueError:
-            return _error(400, "Invalid request body")
+        body, read_error = await _read_json_body(request, max_body_bytes)
+        if read_error is not None:
+            return read_error
         problem = _validate_chat_body(body)
         if problem:
             return _error(400, problem)
@@ -520,14 +597,30 @@ def create_app(
             return _error(404, f"No workers for model {model}", "not_found_error")
 
         if not rpm.try_acquire(tenant.id, tenant.rpm_limit):
-            return _error(429, "Rate limit exceeded", "rate_limit_error")
+            retry_after = rpm.retry_after(tenant.id, tenant.rpm_limit)
+            return _error(
+                429,
+                "Rate limit exceeded",
+                "rate_limit_error",
+                extra_headers={
+                    "retry-after": str(max(1, math.ceil(retry_after))),
+                    "x-ratelimit-limit": str(tenant.rpm_limit),
+                    "x-ratelimit-remaining": "0",
+                },
+            )
+        remaining = rpm.remaining(tenant.id, tenant.rpm_limit)
 
         t0 = time.perf_counter()
         decision = None
         worker = None
         # Span is never made "current": it outlives this task when streaming, and
         # attaching/detaching a context across tasks raises in OpenTelemetry.
-        span = begin_chat_span(tenant_id=tenant.id, strategy=strategy)
+        span = begin_chat_span(
+            tenant_id=tenant.id,
+            strategy=strategy,
+            model=model,
+            parent_context=extract_parent_context(request.headers),
+        )
         stream_owns_cleanup = False
 
         try:
@@ -556,6 +649,8 @@ def create_app(
                 "x-atlas-tenant-id": tenant.id,
                 "x-atlas-rpm-scope": RPM_SCOPE,
                 "x-atlas-cache-signal": decision.cache_signal,
+                "x-ratelimit-limit": str(tenant.rpm_limit),
+                "x-ratelimit-remaining": str(remaining),
             }
 
             # The worker receives the client's body exactly as sent (tools, tool_calls, ...).
@@ -658,6 +753,13 @@ def create_app(
             if stats.get("completion_ms") is None:
                 stats["completion_ms"] = (time.perf_counter() - t0) * 1000
             span.set_attribute("atlas.outcome", stats.get("status", "ok"))
+            usage = usage_from_json(upstream)
+            set_gen_ai_response(
+                span,
+                model=model,
+                prompt_tokens=usage[0],
+                completion_tokens=usage[1],
+            )
             metrics.observe_request(
                 tenant_id=tenant.id,
                 strategy=decision.strategy,
@@ -675,7 +777,7 @@ def create_app(
                     stored = await _commit(
                         tenant.id, ctx, status=200, body=resp.body, is_stream=False,
                         worker_id=worker.id, stats=stats,
-                        outcome=stats.get("status", "ok"), usage=usage_from_json(upstream),
+                        outcome=stats.get("status", "ok"), usage=usage,
                     )
                 except Exception as commit_exc:
                     return _recorder_failure(commit_exc)
