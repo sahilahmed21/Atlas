@@ -11,7 +11,7 @@ All numbers below come from an artifact in `results/` or a reproducible command.
 | Recorded trials | 96 | `python evals/demo.py` |
 | Byte-identical replays | 96/96 | `python evals/demo.py`, `platform/recorder/test_recorder.py` |
 | Upstream calls during replay | 0 | Replay client raises if called |
-| Deterministic fault injection | Same seed + step -> same fault | `platform/recorder/faults.py`, tests |
+| Deterministic fault injection | Same seed + step -> same fault | `fault_for` in `platform/recorder/recording.py`; `platform/recorder/test_faults.py` |
 
 Recorder overhead, in-process ASGI with an instant fake upstream, 3 steps per run, 5 repeats per size (`results/real/group_commit.json`):
 

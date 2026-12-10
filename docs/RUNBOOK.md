@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Python 3.12
+- Python 3.12 (dev setup: system Python 3.12.10; CI: 3.12)
 - uv (recommended) or pip
 - Optional: Docker Desktop for the observability stack
 - Optional: two OpenAI-compatible workers on `127.0.0.1:8001` and `:8002` for live routing
@@ -117,7 +117,7 @@ $env:GEMINI_API_KEY = "..."
 python evals/spike.py <model> 3 2   # model, tasks, trials
 ```
 
-The spike writes `results/real/spike.json`, including a `reliability` block, token totals, and latency percentiles. Set `PRICE_IN_PER_MTOK` / `PRICE_OUT_PER_MTOK` to add a cost estimate. The spike is rate-limited on free tiers; do not present it as a full real-model eval.
+The spike writes `results/real/spike.json`, including a `reliability` block, token totals, and latency percentiles. Set `PRICE_IN_PER_MTOK` / `PRICE_OUT_PER_MTOK` to add a cost estimate. `MAX_REQUESTS` is a hard budget: the request that would exceed it is never sent, and the partial result is still written with `stopped_early`. The spike is rate-limited on free tiers; do not present it as a full real-model eval.
 
 ## Observability
 

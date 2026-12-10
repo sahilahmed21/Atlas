@@ -48,7 +48,7 @@ docker compose up --build
 | Idempotent, tenant-scoped run storage | SQLite WAL, `(tenant, run, step)` primary key, canonical request hash, 50 concurrent runs test | One writer thread and one gateway replica per file |
 | Deterministic fault injection | `fault_for(seed, step, rate)` is a pure function; applied faults are recorded | Synthetic faults only; no wall-clock latency fault |
 | `pass@k` / `pass^k` with task-level bootstrap CIs and a paired gate | `evals/` + `evals/test_eval_pipeline.py` | Offline `ScriptedModel` results; **not** a real-model eval |
-| Recorder overhead is small at low concurrency | In-process ASGI benchmark with an instant fake upstream: about +0.7 ms for one run, +77 ms at 50 concurrent runs | Single machine, no network or real model; quote the method, not one point estimate |
+| Recorder overhead is small at low concurrency | In-process ASGI benchmark with an instant fake upstream: below the benchmark's resolution at 1 run (added p95 is negative), +76.7 ms p50 at 50 concurrent runs | Single machine, no network or real model, 3 steps x 5 repeats; quote the method, not one point estimate |
 | Serving experiments are labeled honestly | Phase 1 RTX 3050, Phase 3 Colab T4, Phase 5/7/8 routing artifacts | Phase 5 is a simulation; Phase 7/8 live runs are `n=24` and inconclusive |
 
 See [docs/RESULTS.md](docs/RESULTS.md) for every number and [docs/CLAIMS.md](docs/CLAIMS.md) for what must not be claimed.
@@ -87,7 +87,7 @@ The recorder is the center of the current version:
 - **Record:** `x-atlas-mode: record`, `x-atlas-run-id`, `x-atlas-step`. One immutable row per step holds the request hash, exact response bytes, status, tokens, and timings.
 - **Replay:** `x-atlas-mode: replay` fails closed. A missing step is `404`; a changed request is `409 replay_divergence` naming the first differing step.
 - **Faults:** `x-atlas-fault-seed` / `x-atlas-fault-rate` inject one of five deterministic failures. Applied faults are stored, so replay needs no seed.
-- **Evals:** `evals/` runs a tool-gated SQL agent, grades outcomes, computes `pass@1` vs `pass^k`, and compares a candidate with a paired regression gate. Gateway throttles are retried with `Retry-After`; zero-tool answers fail as `no_tool`.
+- **Evals:** `evals/` runs a tool-gated SQL agent, grades outcomes, computes `pass@1` vs `pass^k`, and compares a candidate with a paired regression gate. Gateway refusals (`429` throttle, `503` recorder busy) carry `Retry-After` and are resent at the same step, so a throttled recording still replays; zero-tool answers fail as `no_tool`.
 
 The gateway also exposes `/v1/models`, tenant-scoped `/atlas/snapshot` and `/atlas/events`, `/atlas/runs/*`, `/metrics` (admin tenants only), `/healthz`, and the static dashboard at `/dashboard/`.
 
@@ -122,7 +122,7 @@ uvx ruff check .
 python evals/demo.py
 ```
 
-The test suite is offline and uses fakes for workers and providers. CI installs only the gateway/worker/benchmark dependencies; the GPU experiments under `fundamentals/` are separate.
+The dev setup uses system Python 3.12.10 (CI uses 3.12). The test suite is offline and uses fakes for workers and providers. CI installs only the gateway/worker/benchmark dependencies; the GPU experiments under `fundamentals/` are separate.
 
 See [docs/RUNBOOK.md](docs/RUNBOOK.md) for environment variables, the recorder database, observability, and real-provider spike commands.
 
