@@ -70,7 +70,7 @@ These are not bugs hidden behind a caveat. They are the deliberate scope of a si
 1. A real-model eval with a pinned provider, retries, cost budget, and a labeled failure taxonomy.
 2. A shared limiter and run store, or an explicit single-writer partitioning scheme.
 3. A recorder replication/export path and a retention policy.
-4. A statistically powered gate calibration with false-positive/false-negative estimates.
+4. Gate calibration against real-model variance. (Synthetic false-positive/power estimates exist: `results/gate-calibration/`.)
 5. A production deployment story with TLS, secrets, and per-tenant observability.
 
 Until those exist, the claims in [CLAIMS.md](CLAIMS.md) are the ceiling.

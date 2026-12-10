@@ -16,7 +16,7 @@ No API key and no GPU required. The demo uses a deterministic scripted model, so
 python evals/demo.py
 ```
 
-It runs 16 SQL-agent tasks x 6 trials through the gateway in **record** mode, replays all 96 trials with the upstream forbidden, then shows the regression gate failing a degraded candidate and bisecting the first differing step.
+It runs 16 SQL-agent tasks x 6 trials through the gateway in **record** mode, replays all 96 trials with the upstream forbidden, then shows the regression gate failing a degraded candidate and bisecting the first differing step. That catch is one draw: at this size (16 tasks x 6 trials) the gate catches the demo's 0.8 -> 0.5 drop only 50.3% of the time ([gate calibration](results/gate-calibration/README.md)).
 
 Run the gateway locally:
 
@@ -56,7 +56,7 @@ See [docs/RESULTS.md](docs/RESULTS.md) for every number and [docs/CLAIMS.md](doc
 ### What is not established
 
 - No full real-model `pass^k` eval yet. A free-tier Gemini connectivity spike exists, but it is rate-limited and is not an eval result.
-- No LLM judge, hand-labeled failure taxonomy, or gate power analysis.
+- No LLM judge or hand-labeled failure taxonomy. Gate calibration exists only on synthetic outcomes ([results/gate-calibration](results/gate-calibration/README.md)), not real-model variance.
 - No multi-node, RDMA, DistServe, or Kubernetes deployment. KEDA files are planning sketches.
 - RPM, in-flight loads, prefix ownership, event streams, and the recorder are process-local.
 
