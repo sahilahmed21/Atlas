@@ -268,7 +268,12 @@ def create_app(
             return _error(409, str(exc), "run_closed")
         metrics.recorder_error(type(exc).__name__)
         log.error("recorder failure: %s: %s", type(exc).__name__, exc)
-        return _error(503, "Recorder unavailable", "recorder_unavailable")
+        # Nothing was recorded for this step, so Retry-After tells the client to resend the same
+        # step (the same contract as the RPM 429). Recorded responses never carry Retry-After.
+        return _error(
+            503, "Recorder unavailable", "recorder_unavailable",
+            extra_headers={"retry-after": "1"},
+        )
 
     async def _serve_recorded(tenant_id: str, ctx: Any) -> Response | None:
         """Replay a stored step, or (record mode) dedupe a retry. None = go to the worker."""
