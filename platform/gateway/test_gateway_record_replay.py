@@ -223,6 +223,7 @@ def test_recorder_failure_is_a_503_not_a_silent_loss(tmp_path: Path):
 
     assert res.status_code == 503
     assert res.json()["error"]["type"] == "recorder_unavailable"
+    assert res.headers["retry-after"] == "1"  # not recorded: the client retries the same step
 
 
 def test_fifty_concurrent_runs_do_not_contaminate_each_other(tmp_path: Path):

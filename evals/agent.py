@@ -1,8 +1,9 @@
 """Reference SQL agent: a plain tool-calling loop over the gateway's OpenAI-compatible API.
 
 Every request carries run/step headers so the gateway records (or replays) the run. The step
-counter advances on every HTTP request, including retries after an upstream failure: a failed
-step is part of the recorded history and a retry must not collide with it.
+counter advances on every recorded response, including an upstream failure: a failed step is part
+of the recorded history and a retry must not collide with it. A gateway refusal that carries
+Retry-After (throttle, recorder busy) was never recorded, so it is resent at the same step.
 """
 
 from __future__ import annotations
@@ -64,7 +65,7 @@ def _gateway_retry_after(res: httpx.Response) -> float | None:
 @dataclass
 class AgentResult:
     final_text: str | None
-    status: str  # answered | no_tool | max_steps | http_error | rate_limited | replay_error
+    status: str  # answered | no_tool | max_steps | http_error | rate_limited | gateway_unavailable | replay_error
     requests: int
     tool_calls: int
     tags: list[str] = field(default_factory=list)
@@ -93,9 +94,9 @@ async def run_agent(
     ]
     tags: list[str] = []
     tool_calls = http_errors = provider_errors = requests = turns = rate_limits = 0
-    successful_tool_calls = 0
+    successful_tool_calls = step = 0
     while turns < max_steps:
-        step, requests = requests, requests + 1  # the step number advances on every request
+        requests += 1
         if pacer is not None and mode == "record":
             await pacer()
         headers = {"Authorization": f"Bearer {api_key}", "x-atlas-mode": mode,
@@ -109,16 +110,19 @@ async def run_agent(
                   "temperature": 0, "user": user_tag or run_id},
         )
         retry_after = _gateway_retry_after(res)
-        if retry_after is not None:  # gateway throttle: retry without counting a model turn
-            tags.append("rate_limited")
+        if retry_after is not None:
+            # The gateway refused before recording anything (throttle or recorder busy): resend the
+            # SAME step. Advancing would leave a hole in the recorded run and break replay.
+            reason = "rate_limited" if res.status_code == 429 else "gateway_unavailable"
+            tags.append(reason)
             rate_limits += 1
             if rate_limits > MAX_RATE_LIMIT_RETRIES:
-                return AgentResult(None, "rate_limited", requests, tool_calls,
-                                   _uniq(tags + ["rate_limited"]))
+                return AgentResult(None, reason, requests, tool_calls, _uniq(tags + [reason]))
             if mode == "record":
                 jitter = random.uniform(0, min(0.25, retry_after * 0.1))
                 await asyncio.sleep(retry_after + jitter)
             continue
+        step += 1  # every other response in record mode is a recorded step
         rate_limits = 0
         code = _provider_error_code(res)
         if code is not None:  # the real provider failed (not an injected fault): retry, do not count a turn
