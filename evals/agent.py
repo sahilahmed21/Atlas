@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import random
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -33,12 +34,37 @@ TOOLS = [{
 }]
 MAX_CONSECUTIVE_HTTP_ERRORS = 3
 MAX_PROVIDER_RETRIES = 6  # consecutive real provider errors before the run is abandoned
+MAX_RATE_LIMIT_RETRIES = 6
+MAX_BACKOFF_S = 60.0
+
+
+def _backoff_s(base_s: float, attempt: int) -> float:
+    """Exponential backoff with jitter, capped so a bad provider cannot stall a run forever."""
+    return min(MAX_BACKOFF_S, base_s * 2 ** (attempt - 1)) * random.uniform(0.8, 1.2)
+
+
+def _gateway_retry_after(res: httpx.Response) -> float | None:
+    """Retry-After from a gateway throttle, or None for a recorded/injected fault.
+
+    Injected 429 faults are recorded as normal steps and deliberately have no Retry-After header;
+    retrying them would change the deterministic failure the eval asked for.
+    """
+    if res.status_code not in (429, 503):
+        return None
+    raw = res.headers.get("retry-after")
+    if raw is None:
+        return None
+    try:
+        seconds = float(raw)
+    except ValueError:
+        seconds = 1.0
+    return max(0.0, min(seconds, MAX_BACKOFF_S))
 
 
 @dataclass
 class AgentResult:
     final_text: str | None
-    status: str  # answered | max_steps | http_error | replay_error
+    status: str  # answered | no_tool | max_steps | http_error | rate_limited | replay_error
     requests: int
     tool_calls: int
     tags: list[str] = field(default_factory=list)
@@ -59,13 +85,15 @@ async def run_agent(
     fault_rate: float | None = None,
     pacer: Any = None,
     provider_backoff_s: float = 5.0,
+    require_tool: bool = True,
 ) -> AgentResult:
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": SYSTEM},
         {"role": "user", "content": question},
     ]
     tags: list[str] = []
-    tool_calls = http_errors = provider_errors = requests = turns = 0
+    tool_calls = http_errors = provider_errors = requests = turns = rate_limits = 0
+    successful_tool_calls = 0
     while turns < max_steps:
         step, requests = requests, requests + 1  # the step number advances on every request
         if pacer is not None and mode == "record":
@@ -80,6 +108,18 @@ async def run_agent(
             json={"model": model, "messages": messages, "tools": TOOLS, "tool_choice": "auto",
                   "temperature": 0, "user": user_tag or run_id},
         )
+        retry_after = _gateway_retry_after(res)
+        if retry_after is not None:  # gateway throttle: retry without counting a model turn
+            tags.append("rate_limited")
+            rate_limits += 1
+            if rate_limits > MAX_RATE_LIMIT_RETRIES:
+                return AgentResult(None, "rate_limited", requests, tool_calls,
+                                   _uniq(tags + ["rate_limited"]))
+            if mode == "record":
+                jitter = random.uniform(0, min(0.25, retry_after * 0.1))
+                await asyncio.sleep(retry_after + jitter)
+            continue
+        rate_limits = 0
         code = _provider_error_code(res)
         if code is not None:  # the real provider failed (not an injected fault): retry, do not count a turn
             tags.append(f"provider_{code}" if code else "provider_error")
@@ -88,7 +128,7 @@ async def run_agent(
                 return AgentResult(None, "provider_error", requests, tool_calls,
                                    _uniq(tags + ["provider_error"]))
             if mode == "record":
-                await asyncio.sleep(provider_backoff_s * provider_errors)
+                await asyncio.sleep(_backoff_s(provider_backoff_s, provider_errors))
             continue
         provider_errors = 0
         turns += 1
@@ -108,6 +148,9 @@ async def run_agent(
 
         calls = message.get("tool_calls")
         if not calls:
+            if require_tool and successful_tool_calls == 0:
+                return AgentResult(message.get("content"), "no_tool", requests, tool_calls,
+                                   _uniq(tags + ["no_tool"]))
             return AgentResult(message.get("content"), "answered", requests, tool_calls, _uniq(tags))
         messages.append(message)
         for call in calls:
@@ -120,6 +163,8 @@ async def run_agent(
                 output = json.dumps({"error": "invalid tool arguments"})
             if '"error"' in output:
                 tags.append("tool_error")
+            else:
+                successful_tool_calls += 1
             messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": output})
     return AgentResult(None, "max_steps", requests, tool_calls, _uniq(tags + ["max_steps"]))
 

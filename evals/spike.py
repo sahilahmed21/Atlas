@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
 import tempfile
 import time
@@ -28,6 +29,7 @@ from app import create_app  # noqa: E402
 from dataset import DEFAULT_SEED, build_db  # noqa: E402
 from pacing import Pacer  # noqa: E402
 from recorder import Recorder  # noqa: E402
+from report import summarize  # noqa: E402
 from sql_tool import SqlTool  # noqa: E402
 from tasks import TASKS, grade, ground_truth  # noqa: E402
 
@@ -90,19 +92,46 @@ async def main(model: str, n_tasks: int, trials: int) -> dict:
     by_task: dict[str, list] = {}
     for r in runs:
         by_task.setdefault(r["task"], []).append(r["req_hashes"])
-    return {
+    scored = [
+        {"task_id": r["task"], "passed": r["passed"], "status": r["status"], "tags": r["tags"]}
+        for r in runs
+    ]
+    try:
+        reliability = summarize(scored, k=trials)
+    except ValueError as exc:
+        reliability = {"error": str(exc)}
+    step_ms = sorted(m for r in runs for m in r["completion_ms"])
+    wall_s = sorted(r["wall_s"] for r in runs)
+
+    def pct(values: list[float], q: float) -> float | None:
+        return round(values[min(len(values) - 1, int(q * len(values)))], 1) if values else None
+
+    prompt_tokens = sum(r["prompt_tokens"] for r in runs)
+    completion_tokens = sum(r["completion_tokens"] for r in runs)
+    result = {
         "model": model, "runs": runs,
+        "tasks": len(by_task), "trials": trials,
         "requests": sum(r["requests"] for r in runs),
         "errors": sum(o != "ok" for r in runs for o in r["outcomes"]),
-        "prompt_tokens": sum(r["prompt_tokens"] for r in runs),
-        "completion_tokens": sum(r["completion_tokens"] for r in runs),
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "latency_ms": {"step_p50": pct(step_ms, 0.50), "step_p95": pct(step_ms, 0.95),
+                       "wall_p50": pct(wall_s, 0.50), "wall_p95": pct(wall_s, 0.95)},
+        "reliability": reliability,
         "repeat_runs_differ": {t: len({tuple(h) for h in hs}) > 1 for t, hs in by_task.items()},
     }
+    price_in = float(os.environ.get("PRICE_IN_PER_MTOK", "0") or 0)
+    price_out = float(os.environ.get("PRICE_OUT_PER_MTOK", "0") or 0)
+    if price_in or price_out:
+        result["pricing"] = {
+            "in_per_mtok": price_in, "out_per_mtok": price_out,
+            "cost_usd": round(prompt_tokens * price_in / 1e6
+                              + completion_tokens * price_out / 1e6, 6),
+        }
+    return result
 
 
 if __name__ == "__main__":
-    import os
-
     if not os.environ.get(KEY_ENV):
         raise SystemExit(f"set {KEY_ENV} first")
     out = asyncio.run(main(sys.argv[1] if len(sys.argv) > 1 else "gemini-3.8-flash",
