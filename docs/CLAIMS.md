@@ -11,6 +11,8 @@ This page keeps the project honest. Every allowed claim names its artifact and i
 | Deterministic fault injection | `fault_for(seed, step, rate)` is pure; applied faults are stored in the step row | Five synthetic failures. No wall-clock latency fault |
 | `pass@k` and `pass^k` with task-level bootstrap CIs | `evals/` and `evals/test_eval_pipeline.py` | Computed on the bundled SQL benchmark with a scripted model, not a real LLM |
 | Paired regression gate | `evals/` gate compares baseline and candidate per task, then bootstrap CIs | Offline scripted scenario; not calibrated against real-model variance |
+| Gate false-positive rate is 1.7-3.8% (nominal 2.5%) on synthetic outcomes | `python evals/gate_study.py 1000 12`; `results/gate-calibration/gate_calibration.csv` (1000 pairs per cell) | ScriptedModel's Bernoulli rule plus one synthetic heterogeneous generator, q=0.8, k=6. Not real-model variance |
+| At the demo's size (16 tasks x 6 trials) the gate catches a 0.8 -> 0.5 drop 50.3% of the time; 16 x 12 catches it 99.8% | same artifact | Synthetic, uniform task difficulty, k=6 |
 | Recorder overhead is below this benchmark's resolution at 1 run and grows with concurrency | `benchmarks/recorder_overhead.py`; `results/real/group_commit.json` (after group commit): added p50 0.652 ms at 1 concurrent run with a **negative** added p95 (-1.189 ms), i.e. inside the noise; **76.7 ms** p50 at 50; group commit reduced 200 writes at 50 runs to 4 transactions without moving p50 | Single machine, in-process ASGI, instant fake upstream, 3 steps x 5 repeats. The cost is per-request event-loop CPU, not SQLite commit |
 | Phase 1: naive Hugging Face generation works for short prompts on a 4 GB laptop GPU | `results/phase1/naive_load.csv`: Qwen2.5-0.5B, 23 prompt / 32 new tokens, 19.15 tok/s at 1 stream, 3.46 tok/s at 8; latency cliff >5x at 8 | RTX 3050 Laptop, one model, one prompt shape, one run. Not a throughput win |
 | Phase 3: vLLM is the practical baseline on a T4 | `results/phase3/vllm_load.csv`: 120.3 tok/s at 1, 152.1 at 2, 148.4 at 4, 139.9 at 8; all rows `status=ok` | Colab T4, one model, 23 prompt / 32 new tokens, batch-wall TTFT proxy |
@@ -32,6 +34,7 @@ This page keeps the project honest. Every allowed claim names its artifact and i
 | "Prefix-aware routing improved live latency" | Phase 7 sticky was slower than round-robin; Phase 8 is inconclusive on TTFT |
 | "10/10 at 32 concurrent streams" or "171.81 tok/s decode" | These figures are not in the current artifacts and must not be repeated |
 | "Survives arbitrary agent crashes with a complete run" | Run closure is best-effort in `finally`; a hard process kill can leave a run open |
+| "The gate reliably catches regressions" at demo size | Power is 50.3% for the demo's own drop at 16 x 6 |
 | "Recorder overhead is negligible at all concurrency" or "0.7 ms overhead" | It grows with concurrency, and at 1 run the benchmark cannot resolve it (negative p95). Quote the measured condition |
 | "An eval survives client timeouts" | A client-side timeout raises out of `run_agent`; `run_eval` gathers without `return_exceptions`, so it aborts the eval |
 | "Semantic / LLM-judge grading" | No judge and no hand-labeled failure taxonomy |
