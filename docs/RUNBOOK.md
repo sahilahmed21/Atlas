@@ -113,11 +113,11 @@ python -m pytest evals -q
 Real-provider connectivity spike (needs a key; not an eval):
 
 ```powershell
-$env:ATLAS_PROVIDER_API_KEY = "..."
-python evals/spike.py --trials 2 --tasks customers_in_north,customers_in_south,customers_in_east
+$env:GEMINI_API_KEY = "..."
+python evals/spike.py <model> 3 2   # model, tasks, trials
 ```
 
-The spike is rate-limited on free tiers. Do not present it as `pass^k`.
+The spike writes `results/real/spike.json`, including a `reliability` block, token totals, and latency percentiles. Set `PRICE_IN_PER_MTOK` / `PRICE_OUT_PER_MTOK` to add a cost estimate. The spike is rate-limited on free tiers; do not present it as a full real-model eval.
 
 ## Observability
 

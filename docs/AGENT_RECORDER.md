@@ -90,7 +90,7 @@ Group commit collapsed 200 writes at 50 concurrent runs into **4 transactions**,
 - `evals/dataset.py`: seeded synthetic SQLite sales DB (`DEFAULT_SEED=20261103`, 120 customers, 800 orders).
 - `evals/tasks.py`: 32 SQL tasks (`TASKS`), `ground_truth`, `tie_margins`, deterministic `grade`.
 - `evals/sql_tool.py`: read-only SQLite `SqlTool` (`?mode=ro`, `PRAGMA query_only=ON`, authorizer allowing SELECT/READ/FUNCTION/RECURSIVE only, progress handler timeout, `max_rows=50`).
-- `evals/agent.py`: `run_agent` reference tool-calling loop (`temperature=0`, `tool_choice="auto"`). Step counter advances on every HTTP request; retries real provider `502 upstream_error` up to `MAX_PROVIDER_RETRIES=6` with backoff (`status="provider_error"`), and aborts on `MAX_CONSECUTIVE_HTTP_ERRORS=3`.
+- `evals/agent.py`: `run_agent` reference tool-calling loop (`temperature=0`, `tool_choice="auto"`). A final answer is rejected as `no_tool` unless at least one `run_sql` call succeeded. Step counter advances on every HTTP request; gateway throttles (`429`/`503` with `Retry-After`) are retried with bounded, jittered backoff (`MAX_RATE_LIMIT_RETRIES=6`), real provider `502 upstream_error` is retried up to `MAX_PROVIDER_RETRIES=6` (`status="provider_error"`), and malformed/non-retryable HTTP responses abort after `MAX_CONSECUTIVE_HTTP_ERRORS=3`.
 - `evals/pacing.py`: `Pacer(rpm)` async spacing (`60/rpm` seconds) to stay under provider RPM caps.
 - `evals/runner.py`: `run_eval` (`k` trials per task, bounded `concurrency`, one recorded run per trial, closes the run via `/atlas/runs/{run_id}/end` in a `finally` block).
 - `evals/store.py`: `ResultStore` SQLite table `results` (outcomes and tags only; step bodies stay in `Recorder`).
@@ -100,7 +100,7 @@ Group commit collapsed 200 writes at 50 concurrent runs into **4 transactions**,
 
 ### Real-provider connectivity spike (`evals/spike.py`)
 
-`evals/spike.py` tested a real OpenAI-compatible provider (`gemini-3.5-flash` via Gemini's OpenAI endpoint, `GEMINI_API_KEY` via `api_key_env`, 3 tasks x 2 trials, paced at `RPM=5`, `MAX_REQUESTS=40`). Result in `results/real/spike.json`: 39 requests, 27 HTTP 429 rate-limit errors; 3 trials answered and passed (`customers_in_north` trials 0-1, `customers_in_south` trial 0), 3 stopped on `provider_error`; `repeat_runs_differ` was `true` on all 3 tasks. This was a free-tier connectivity spike, **not** a full real-model eval. A paid-tier eval with `k>=8`, a taxonomy, and gate power analysis remains open.
+`evals/spike.py` tested a real OpenAI-compatible provider (`gemini-3.5-flash` via Gemini's OpenAI endpoint, `GEMINI_API_KEY` via `api_key_env`, 3 tasks x 2 trials, paced at `RPM=5`, `MAX_REQUESTS=40`). Result in `results/real/spike.json`: 39 requests, 27 HTTP 429 rate-limit errors; 3 trials answered and passed (`customers_in_north` trials 0-1, `customers_in_south` trial 0), 3 stopped on `provider_error`; `repeat_runs_differ` was `true` on all 3 tasks. The current script also emits a `reliability` block (`pass@1`, `pass^k`, `pass_hat_k`), step/wall latency percentiles, token totals, and optional cost when `PRICE_IN_PER_MTOK` / `PRICE_OUT_PER_MTOK` are set. This was a free-tier connectivity spike, **not** a full real-model eval. A paid-tier eval with `k>=8`, a taxonomy, and gate power analysis remains open.
 
 ## Tests
 

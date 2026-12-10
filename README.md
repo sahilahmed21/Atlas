@@ -87,7 +87,7 @@ The recorder is the center of the current version:
 - **Record:** `x-atlas-mode: record`, `x-atlas-run-id`, `x-atlas-step`. One immutable row per step holds the request hash, exact response bytes, status, tokens, and timings.
 - **Replay:** `x-atlas-mode: replay` fails closed. A missing step is `404`; a changed request is `409 replay_divergence` naming the first differing step.
 - **Faults:** `x-atlas-fault-seed` / `x-atlas-fault-rate` inject one of five deterministic failures. Applied faults are stored, so replay needs no seed.
-- **Evals:** `evals/` runs a reference SQL agent, grades outcomes, computes `pass@1` vs `pass^k`, and compares a candidate with a paired regression gate.
+- **Evals:** `evals/` runs a tool-gated SQL agent, grades outcomes, computes `pass@1` vs `pass^k`, and compares a candidate with a paired regression gate. Gateway throttles are retried with `Retry-After`; zero-tool answers fail as `no_tool`.
 
 The gateway also exposes `/v1/models`, tenant-scoped `/atlas/snapshot` and `/atlas/events`, `/atlas/runs/*`, `/metrics` (admin tenants only), `/healthz`, and the static dashboard at `/dashboard/`.
 
