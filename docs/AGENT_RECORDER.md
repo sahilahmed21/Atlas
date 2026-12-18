@@ -69,9 +69,9 @@ Faults (`fault_for(seed, step, rate)` in `platform/recorder/recording.py`, a pur
 
 | Session / implementation | 1 run (added p50) | 10 concurrent runs (added p50) | 50 concurrent runs (added p50) | Source |
 | --- | --- | --- | --- | --- |
-| Initial serial commit (single run) | +0.7 ms | +37 ms | +105 ms | no stored raw output: historical, **not claimed** |
+| Initial serial commit (single run) | +0.7 ms | +37 ms | +105 ms | Historical estimate without stored raw output; superseded and **not claimed** |
 | Serial commit (3 steps, 5 repeats median) | +0.695 ms | +14.421 ms | +79.754 ms | `results/real/group_commit.json` |
-| Group commit (`MAX_BATCH=128`, 5 repeats median) | +0.652 ms | +16.021 ms | +76.700 ms | `results/real/group_commit.json` |
+| Group commit (`MAX_BATCH=128`, 5 repeats median) | +0.652 ms | +16.021 ms | +76.700 ms | `results/real/group_commit.json`; current comparison |
 
 Group commit collapsed 200 writes at 50 concurrent runs into **4 transactions**, yet added p50 stayed unchanged within noise because the bottleneck in this in-process benchmark is per-request event-loop CPU, not SQLite commit latency. Latency also moves ~2.5x across sessions on the same machine, so quote the range and method rather than one point number. A real model call (hundreds of ms or more) dominates these numbers at low concurrency.
 
