@@ -4,7 +4,7 @@ Concurrency = one offline LLM.generate([p0..pN-1]) so the engine continuous-
 batches (not N threaded single-prompt calls). Prompts use Phase 1 unique
 suffixes. VRAM is NVML used-bytes (not torch allocator).
 
-Protocol: docs/phases/phase-3/README.md
+Protocol and results: docs/RESULTS.md (Phase 3)
 """
 
 from __future__ import annotations

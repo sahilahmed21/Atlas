@@ -10,6 +10,7 @@ import httpx
 MODEL = "scripted-model"
 KEY = "sk-eval"
 TENANT = "evals"
+CLIENT_TIMEOUT = httpx.Timeout(120.0, connect=5.0)
 
 
 class Gateway:
@@ -34,7 +35,10 @@ class Gateway:
             worker_client_factory=lambda _u: upstream, recorder=self.recorder)
 
     def client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app), base_url="http://gw")
+        return httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=self.app), base_url="http://gw",
+            timeout=CLIENT_TIMEOUT,
+        )
 
     def close(self) -> None:
         self.recorder.close()

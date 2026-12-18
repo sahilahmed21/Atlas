@@ -12,4 +12,4 @@ uv run python fundamentals/experiments/plot_failure_curve.py
 uv run pytest fundamentals/experiments
 ```
 
-Protocol: `docs/phases/phase-1/02_naive_baseline.md`
+Protocol and results: `docs/RESULTS.md` (Phase 1)

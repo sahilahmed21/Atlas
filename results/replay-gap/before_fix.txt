@@ -1,0 +1,20 @@
+﻿{
+  "record": {
+    "status": "answered",
+    "requests": 3,
+    "tags": [
+      "rate_limited"
+    ]
+  },
+  "recorded_steps": [
+    0,
+    2
+  ],
+  "replay": {
+    "status": "replay_error",
+    "requests": 2,
+    "tags": [
+      "replay_error"
+    ]
+  }
+}

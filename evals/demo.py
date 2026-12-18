@@ -67,7 +67,9 @@ def main(workdir: Path) -> dict:
 
         replay_gw = Gateway(workdir / "replay", _NoModel(), recorder=base.recorder)
         replayed = _run(replay_gw, "replay", mode="replay", run_prefix="baseline")
-        outcome = lambda rows: {(r["task_id"], r["trial"]): (r["passed"], r["final_text"]) for r in rows}
+        def outcome(rows):
+            return {(r["task_id"], r["trial"]): (r["passed"], r["final_text"]) for r in rows}
+
         replay_identical = outcome(recorded) == outcome(replayed) and _NoModel.calls == 0
 
         candidate = _run(worse, "candidate")

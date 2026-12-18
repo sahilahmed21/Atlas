@@ -1,0 +1,19 @@
+﻿
+10.21s call     evals/test_demo.py::test_demo_records_replays_identically_and_catches_the_regression
+8.54s call     evals/test_eval_pipeline.py::test_gate_catches_a_seeded_regression_and_bisects_it_to_a_step
+5.21s call     platform/gateway/test_gateway_faults.py::test_same_seed_same_failures_different_seed_different_failures
+4.22s call     
+platform/gateway/test_gateway_faults.py::test_applied_fault_matches_the_schedule_and_replays_without_the_seed
+3.80s call     evals/test_eval_pipeline.py::test_pass_hat_k_is_lower_than_pass_at_1_and_everything_is_recorded
+3.37s call     platform/gateway/test_gateway_record_replay.py::test_fifty_concurrent_runs_do_not_contaminate_each_other
+3.36s call     platform/gateway/test_gateway_record_replay.py::test_replay_returns_the_recorded_response_byte_for_byte_
+without_the_upstream
+2.42s call     evals/test_eval_pipeline.py::test_replay_reproduces_every_outcome_without_touching_the_model
+1.27s call     platform/gateway/test_gateway_record_replay_stream.py::test_stream_replay_is_byte_identical_and_never_ca
+lls_the_upstream
+1.05s call     platform/gateway/test_gateway_chat.py::test_chat_completions_ok_with_route_decision
+0.57s call     platform/gateway/test_gateway_passthrough.py::test_concurrent_streams_report_their_own_ttft
+0.56s call     evals/test_stats.py::test_bootstrap_ci_collapses_when_every_task_agrees_and_narrows_with_more_tasks
+188 passed, 1 warning in 74.20s (0:01:14)
+
+

@@ -1,12 +1,24 @@
-# Phase 4 demo tenants — synthetic keys only
+# Demo tenants and synthetic keys. Never reuse these keys outside a local demo.
 tenants:
   - id: demo
     api_key: sk-atlas-demo-key
     rpm_limit: 60
     allowed_models:
       - Qwen/Qwen2.5-0.5B-Instruct
+      - demo-model
+    record_allowed: true
+
   - id: other
     api_key: sk-atlas-other-key
     rpm_limit: 30
     allowed_models:
       - Qwen/Qwen2.5-0.5B-Instruct
+
+  - id: ops
+    api_key: sk-atlas-ops-key
+    rpm_limit: 120
+    allowed_models:
+      - Qwen/Qwen2.5-0.5B-Instruct
+      - demo-model
+    record_allowed: true
+    admin: true

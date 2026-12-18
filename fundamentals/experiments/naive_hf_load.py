@@ -3,7 +3,7 @@
 Reads configs/models/phase1.yaml, runs N concurrent generate() workers,
 appends rows to results/phase1/naive_load.csv.
 
-Protocol: docs/phases/phase-1/02_naive_baseline.md
+Protocol and results: docs/RESULTS.md (Phase 1)
 """
 
 from __future__ import annotations

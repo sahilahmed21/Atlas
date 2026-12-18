@@ -13,7 +13,7 @@ Writes `results/phase5/routing_matrix.csv` (`worker_mode=simulated`, `load_margi
 
 ## Phase 7 live GPU matrix
 
-Requires two OpenAI-compatible vLLM servers (see `docs/phases/phase-7/START_HERE.md`).
+Requires two OpenAI-compatible vLLM servers (see `docs/RESULTS.md`, Phase 7).
 
 ```powershell
 uv run python benchmarks/run_routing_matrix.py --worker-mode live `

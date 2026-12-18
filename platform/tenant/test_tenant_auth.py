@@ -2,8 +2,6 @@
 
 from pathlib import Path
 
-import pytest
-
 
 def _write_tenants(path: Path) -> Path:
     path.write_text(

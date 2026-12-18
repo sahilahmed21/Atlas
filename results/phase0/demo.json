@@ -1,0 +1,61 @@
+﻿{
+  "trials": 96,
+  "tasks": 16,
+  "k": 6,
+  "report": {
+    "tasks": 16,
+    "tasks_dropped": [],
+    "trials_scored": 96,
+    "provider_errors": {
+      "runs": 0,
+      "by_tag": {}
+    },
+    "k": 6,
+    "pass_at_1": {
+      "mean": 0.8125,
+      "ci95": [
+        0.75,
+        0.8854166666666667
+      ]
+    },
+    "pass_at_k": {
+      "mean": 1.0,
+      "ci95": [
+        1.0,
+        1.0
+      ]
+    },
+    "pass_hat_k": {
+      "mean": 0.3125,
+      "ci95": [
+        0.125,
+        0.5625
+      ]
+    },
+    "flaky_tasks": {
+      "avg_paid_north": 5,
+      "avg_paid_south": 4,
+      "customers_in_east": 4,
+      "customers_in_north": 4,
+      "customers_in_south": 4,
+      "customers_in_west": 5,
+      "orders_paid": 5,
+      "orders_pending": 5,
+      "orders_refunded": 4,
+      "paid_total_retail": 4,
+      "top_region_paid": 4
+    },
+    "failure_tags": {
+      "wrong_answer": 18
+    }
+  },
+  "replay_identical": true,
+  "model_calls_during_replay": 0,
+  "gate_failed": true,
+  "gate_delta": -0.3125,
+  "gate_ci95": [
+    -0.5625,
+    -0.125
+  ],
+  "diverges_at_step": 1
+}
