@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
 
 from request_events import RequestEventLog
@@ -59,18 +61,25 @@ class AtlasMetrics:
             "In-flight gateway requests (process-local)",
             registry=self.registry,
         )
+        self._queue_value = 0
+        self._queue_lock = threading.Lock()
 
     def recorder_error(self, kind: str) -> None:
         self.recorder_errors.labels(kind=kind).inc()
 
     def queue_inc(self) -> None:
-        self.queue_depth.inc()
+        with self._queue_lock:
+            self._queue_value += 1
+            self.queue_depth.inc()
 
     def queue_dec(self) -> None:
-        self.queue_depth.dec()
+        with self._queue_lock:
+            self._queue_value = max(0, self._queue_value - 1)
+            self.queue_depth.dec()
 
     def queue_value(self) -> float:
-        return float(self.queue_depth._value.get())  # type: ignore[attr-defined]
+        with self._queue_lock:
+            return float(self._queue_value)
 
     def observe_request(
         self,

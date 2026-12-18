@@ -1,0 +1,12 @@
+{
+  "command": "python evals/gate_study.py 1000 12",
+  "commit": "d9cae75",
+  "reps_per_cell": 1000,
+  "cells": 35,
+  "k": 6,
+  "q_base": 0.8,
+  "gate": "gate.compare (paired task bootstrap, n_boot=2000, seed=0, fail iff hi < 0)",
+  "nominal_one_sided_alpha": 0.025,
+  "python": "3.12.10",
+  "wall_s": 663.9
+}

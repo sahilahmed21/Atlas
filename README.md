@@ -1,166 +1,173 @@
 # Atlas
 
-**An OpenAI-compatible LLM gateway that records agent runs, replays them byte-for-byte, injects seeded faults, and measures agent reliability with pass^k.** It sits on the LLM call path, so every model call an agent makes can be captured, replayed without the model, and perturbed reproducibly. Underneath is the multi-tenant serving substrate (routing, rate limits, metrics) the project started as.
+**An OpenAI-compatible LLM gateway that records agent runs, replays them byte-for-byte, injects seeded faults, and measures agent reliability with `pass^k`.**
 
-[Agent recorder docs](docs/AGENT_RECORDER.md) · [Substrate results](results/) · [Architecture](docs/architecture/MVP_ARCHITECTURE.md) · [What shipped](docs/GOALS_AND_SUCCESS.md)
+Atlas sits on the LLM call path, so every model call an agent makes can be captured, replayed without the model, and perturbed reproducibly. Underneath is the multi-tenant serving substrate the project started as: routing, rate limits, metrics, and a live request feed.
+
+[Agent recorder](docs/AGENT_RECORDER.md) · [Architecture](docs/ARCHITECTURE.md) · [Results](docs/RESULTS.md) · [Claims](docs/CLAIMS.md) · [Limits](docs/LIMITS.md) · [Runbook](docs/RUNBOOK.md)
 
 ---
 
-## Agent flight recorder + eval harness
+## Try it
 
-Try it in one command (no API key; it uses a scripted offline model, so it demonstrates the machinery, not any real LLM):
+No API key and no GPU required. The demo uses a deterministic scripted model, so it proves the machinery, not a real LLM's quality:
 
 ```powershell
 python evals/demo.py
 ```
 
-What it does: runs 16 SQL-agent tasks x 6 trials through the gateway in **record** mode, **replays** all 96 trials with the model forbidden (identical outcomes, 0 model calls), then shows the **regression gate** failing a degraded candidate and bisecting the first differing step.
+It runs 16 SQL-agent tasks x 6 trials through the gateway in **record** mode, replays all 96 trials with the upstream forbidden, then shows the regression gate failing a degraded candidate and bisecting the first differing step. That catch is one draw: at this size (16 tasks x 6 trials) the gate catches the demo's 0.8 -> 0.5 drop only 50.3% of the time ([gate calibration](results/gate-calibration/README.md)).
 
-| Capability | How |
-| --- | --- |
-| Record | `x-atlas-mode: record` + `x-atlas-run-id` + `x-atlas-step`; one immutable SQLite row per step (request hash, exact response bytes, tokens, timings), tenant-namespaced |
-| Replay | `x-atlas-mode: replay`; fail-closed (never calls a worker); `409 replay_divergence` names the first step whose request changed |
-| Faults | `x-atlas-fault-seed` / `-rate`: `fault_for(seed, step)` is a pure function; applied faults are recorded, so replay needs no seed |
-| Reliability | `evals/`: pass@1 vs **pass^k** with task-level bootstrap CIs, flaky-task list, failure tags, per-step cost/latency, paired regression gate |
+Run the gateway locally:
 
-What is and is not established:
+```powershell
+python atlas_cli.py gateway
+```
 
-- **Tested:** byte-identical replay (100 replays, upstream forbidden), same-seed determinism, 50 concurrent runs with no cross-contamination, restart-safe storage, tenant isolation, duplicate and conflicting step handling. 164 tests.
-- **Measured (in-process, instant upstream, no network):** recording adds about +0.7 ms for one run, +37 ms at 10 concurrent runs and +105 ms at 50 (single SQLite writer queue). Details in [docs/AGENT_RECORDER.md](docs/AGENT_RECORDER.md).
-- **Not done:** no real-model eval results yet (the provider spike for tool calling and temperature-0 variance is still open), no LLM judge, no hand-labeled failure taxonomy, no sandbox comparison. The demo's pass@1 / pass^k come from the scripted model.
+Then:
+
+```powershell
+curl http://127.0.0.1:8080/v1/models -H "Authorization: Bearer sk-atlas-demo-key"
+```
+
+The default worker config points at two OpenAI-compatible vLLM servers on ports 8001/8002. Without them, `/v1/models` and the recorder still work; chat requests return a clean `502 upstream_error`.
+
+Docker is available for the gateway plus observability stack:
+
+```powershell
+docker compose up --build
+```
 
 ---
 
-## Serving substrate
+## What is actually established
 
-**Multi-tenant LLM inference control plane on free-path GPUs**: cache-aware routing measured on a laptop RTX 3050 (4 GiB) and Colab T4. Not a Kubernetes / multi-node / RDMA claim. The results below are **inconclusive substrate experiments**, labeled as such. [Demo video](docs/demo/atlas-demo.mp4)
+| Claim | Evidence | Boundary |
+| --- | --- | --- |
+| Byte-identical replay with zero model calls | 96/96 replayed trials in `evals/demo.py`; recorder tests assert exact response bytes | Gateway output only; an agent's answer is identical only if the agent is deterministic given those bytes |
+| Idempotent, tenant-scoped run storage | SQLite WAL, `(tenant, run, step)` primary key, canonical request hash, 50 concurrent runs test | One writer thread and one gateway replica per file |
+| Deterministic fault injection | `fault_for(seed, step, rate)` is a pure function; applied faults are recorded | Synthetic faults only; no wall-clock latency fault |
+| `pass@k` / `pass^k` with task-level bootstrap CIs and a paired gate | `evals/` + `evals/test_eval_pipeline.py` | Offline `ScriptedModel` results; **not** a real-model eval |
+| Recorder overhead is small at low concurrency | In-process ASGI benchmark with an instant fake upstream: below the benchmark's resolution at 1 run (added p95 is negative), +76.7 ms p50 at 50 concurrent runs | Single machine, no network or real model, 3 steps x 5 repeats; quote the method, not one point estimate |
+| Serving experiments are labeled honestly | Phase 1 RTX 3050, Phase 3 Colab T4, Phase 5/7/8 routing artifacts | Phase 5 is a simulation; Phase 7/8 live runs are `n=24` and inconclusive |
 
-| | |
-| --- | --- |
-| **What it is** | FastAPI OpenAI-compatible API → tenant auth + RPM → routing → vLLM/stub workers → Prometheus + live dashboard |
-| **What we measured** | Naive HF latency cliff; vLLM reconciliation; where sticky prefix routing loses; live dual-vLLM validation; load-gate behavior |
-| **Hardware** | ₹0 path: RTX 3050 4 GiB + Colab/Kaggle T4 (time-sliced dual replicas) |
-| **Stack** | Python 3.11+, FastAPI, httpx, Prometheus, SSE dashboard, vLLM 0.26.0 (Colab) |
-| **Honesty** | Simulation ≠ GPU. Router affinity ≠ engine APC. Process-local RPM/events. No DistServe/RDMA theater. |
+See [docs/RESULTS.md](docs/RESULTS.md) for every number and [docs/CLAIMS.md](docs/CLAIMS.md) for what must not be claimed.
+
+## Current project status
+
+The current focus is the agent recorder and its offline reliability-evaluation workflow. Phase 1
+correctness work is complete: gateway refusals can be retried at the same recording step, the
+provider spike has a hard request cap that preserves completed results, and the paired gate has a
+synthetic calibration study. The calibration estimates 1.7–3.8% false positives against a nominal
+2.5%; at the demo's 16 tasks x 6 trials, power to catch the tested 0.8 -> 0.5 regression is 50.3%.
+These are synthetic results, not real-model validation.
+
+The next proposed work is a real-model `pass^k` evaluation. It has not been run or approved as a
+completed phase. The free-tier Gemini run is only a connectivity spike. A client-side HTTP timeout
+can still abort an eval, and the current spike script's default model differs from the saved result
+artifact; see [NEXT_PHASES.md](NEXT_PHASES.md) for these open items and the proposed design.
+
+## Architecture at a glance
 
 ```text
-Client ──► Gateway (auth · RPM · route · record/replay) ──► Worker A / Worker B (OpenAI HTTP)
-                │
-                └── observe_request ──► Prometheus + SSE event ring ──► /dashboard/
+Agent / OpenAI-compatible client
+             |
+             v
+      FastAPI gateway
+  auth -> limits -> tenant model allowlist
+             |
+       live / record / replay
+        /             \
+       v               v
+ router + workers   SQLite flight recorder
+       |               |
+       +--- metrics, traces, request events
+                       |
+             eval runner / replay / gate
 ```
+
+The recorder is integrated into the gateway request path. In record mode it stores the canonical
+request hash and response bytes for each tenant-scoped run step. Replay checks the request and
+returns the stored gateway response without calling a worker. The eval harness uses this contract
+to capture tool-calling agent trials, replay them offline, and compare paired baseline and candidate
+results. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
+[docs/AGENT_RECORDER.md](docs/AGENT_RECORDER.md) for component and API details.
+
+### What is not established
+
+- No full real-model `pass^k` eval yet. A free-tier Gemini connectivity spike exists, but it is rate-limited and is not an eval result.
+- No LLM judge or hand-labeled failure taxonomy. Gate calibration exists only on synthetic outcomes ([results/gate-calibration](results/gate-calibration/README.md)), not real-model variance.
+- No multi-node, RDMA, DistServe, or Kubernetes deployment. KEDA files are planning sketches.
+- RPM, in-flight loads, prefix ownership, event streams, and the recorder are process-local.
 
 ---
 
-## Demo (90s)
+## Architecture
 
-Watch: **[docs/demo/atlas-demo.mp4](docs/demo/atlas-demo.mp4)**
-
-What the recording shows: live request feed (worker, cache signal, route reason, TTFT), sticky prefix affinity, then load-gate breaking stickiness — with the free-path honesty constraint stated up front.
-
----
-
-## Quick start (laptop, no GPU)
-
-Requires [uv](https://docs.astral.sh/uv/).
-
-```powershell
-cd C:\projects\Atlas
-uv sync
+```text
+Client / agent
+     |
+     v
++--------------------------------------------------------------+
+| FastAPI gateway (platform/gateway)                           |
+| auth -> body limit -> model allowlist -> record/replay/fault |
+|      -> RPM -> router -> upstream worker -> metrics/traces   |
++-------------------+----------------------+-------------------+
+                    |                      |
+                    v                      v
+          SQLite flight recorder     OpenAI-compatible workers
+          (platform/recorder)        (workers/)
+                    |
+                    v
+          Prometheus + OTel + SSE event ring
 ```
 
-**1. Two stub workers** (OpenAI-compatible stand-ins on `:8001` / `:8002` — see [docs/phases/phase-5.5/DEMO.md](docs/phases/phase-5.5/DEMO.md) for the pasteable stubs), matching `configs/models/workers.yaml`.
+The recorder is the center of the current version:
 
-**2. Gateway** — `PYTHONPATH` is required (`package = false` layout):
+- **Record:** `x-atlas-mode: record`, `x-atlas-run-id`, `x-atlas-step`. One immutable row per step holds the request hash, exact response bytes, status, tokens, and timings.
+- **Replay:** `x-atlas-mode: replay` fails closed. A missing step is `404`; a changed request is `409 replay_divergence` naming the first differing step.
+- **Faults:** `x-atlas-fault-seed` / `x-atlas-fault-rate` inject one of five deterministic failures. Applied faults are stored, so replay needs no seed.
+- **Evals:** `evals/` runs a tool-gated SQL agent, grades outcomes, computes `pass@1` vs `pass^k`, and compares a candidate with a paired regression gate. Gateway refusals (`429` throttle, `503` recorder busy) carry `Retry-After` and are resent at the same step, so a throttled recording still replays; zero-tool answers fail as `no_tool`.
 
-```powershell
-$env:PYTHONPATH = @(
-  "platform\gateway", "platform\tenant", "platform\registry",
-  "platform\router", "platform\observability", "workers"
-) -join ";"
-$env:ATLAS_STRATEGY = "prefix_aware"
-$env:ATLAS_PREFIX_LOAD_MARGIN = "0"   # sticky; set "1" to enable load gate
-uv run uvicorn app:create_app_from_env --factory --app-dir platform/gateway --port 8080
-```
-
-**3. Dashboard:** open http://127.0.0.1:8080/dashboard/ · Connect with `sk-atlas-demo-key` (demo key in `configs/tenants/example.yaml`).
-
-**4. Drive load** (shared system prompt / high reuse):
-
-```powershell
-$env:PYTHONPATH = "benchmarks;$env:PYTHONPATH"
-uv run python benchmarks/demo_load.py
-# or: uv run python benchmarks/run_routing_matrix.py --n 24
-```
-
-**Health:** `GET /healthz` · **Metrics:** `GET /metrics` (Bearer) · **Events:** `GET /atlas/events` (Bearer; own tenant's events only). The dashboard's EventSource cannot send headers, so for the demo set `$env:ATLAS_ALLOW_QUERY_KEY = "1"` to accept `?api_key=` (off by default)
-
-Live GPU path (Colab dual vLLM): [docs/runbooks/COLAB_KAGGLE.md](docs/runbooks/COLAB_KAGGLE.md) · Phase 7 notes under `docs/phases/phase-7/`.
-
----
-
-## Proof of results (open the files)
-
-| Finding | Evidence |
-| --- | --- |
-| **Naive HF cliff** — Qwen2.5-0.5B on RTX 3050: N=8 p50 **9242 ms** ≈ **5.5×** N=1 (**1671 ms**); peak VRAM ~1.04 GiB (torch) | [results/phase1/](results/phase1/) |
-| **vLLM on T4** — pin **0.26.0**; batch wall ~210–266 ms N=1..8; ~15 GB NVML (KV prealloc). Overlay vs Phase 1 is **cross-hardware** | [results/phase3/](results/phase3/) |
-| **Toy-model illustration** — in the simulator, high_reuse sticky routing: hit% **95.8**, skew **1.0**, TTFT p50 **2×** worse than round-robin. The 2× follows from the simulator's own latency formula (`benchmarks/fake_worker.py`): it illustrates the mechanism and is **not evidence** (`worker_mode=simulated`) | [results/phase5/SURPRISE.md](results/phase5/SURPRISE.md) |
-| **Live dual vLLM — inconclusive** — affinity works (hit% 95.8); sticky p50 ~**1.17×** vs RR in Phase 7 but faster in Phase 8. n=24, sequential requests, one run each, no variance estimate: the TTFT difference cannot be distinguished from noise | [results/phase5-live/SURPRISE_GPU.md](results/phase5-live/SURPRISE_GPU.md) |
-| **Served-count balancer** (`ATLAS_PREFIX_LOAD_MARGIN`) — adds cumulative served counts to in-flight load, so with margin 1 it behaves like a request-count balancer (the sim row equals round-robin). Not a load-pressure signal; live TTFT win **not claimed** | [results/phase8/BEFORE_AFTER.md](results/phase8/BEFORE_AFTER.md) |
-
-Claim rules: [docs/phases/phase-6/CLAIM_INVENTORY.md](docs/phases/phase-6/CLAIM_INVENTORY.md)
-
----
-
-## What shipped
-
-| Layer | Contents |
-| --- | --- |
-| **Fundamentals** | Memory/concurrency baseline, CPU toys for paging / continuous batch / prefix hash |
-| **Platform** | Gateway, YAML tenants, process-local RPM, RR / least-load / prefix-aware (+ load gate), worker registry |
-| **Workers** | Thin OpenAI HTTP client; vLLM pin helper |
-| **Benchmarks** | Frozen traffic traces, sim + live routing matrices |
-| **Observability** | Prometheus + request-path event ring + `/dashboard/` |
-| **Docs** | Phase ACs, runbooks, architecture diagrams, success criteria |
-
-Status checklist and phase index: [docs/phases/README.md](docs/phases/README.md) · Success write-up: [docs/GOALS_AND_SUCCESS.md](docs/GOALS_AND_SUCCESS.md)
+The gateway also exposes `/v1/models`, tenant-scoped `/atlas/snapshot` and `/atlas/events`, `/atlas/runs/*`, `/metrics` (admin tenants only), `/healthz`, and the static dashboard at `/dashboard/`.
 
 ---
 
 ## Repository layout
 
 ```text
-fundamentals/   # Phase 1–2 experiments + CPU sims
-platform/       # gateway, tenant, router, registry, observability, recorder
-evals/          # SQL-agent eval harness: tasks, agent, runner, pass^k report, regression gate
-workers/        # OpenAI worker client (no tenant logic)
-benchmarks/     # routing matrix + demo load
-dashboard/      # static live UI
-configs/        # tenants, workers, models
-results/        # CSV / charts / SURPRISE write-ups  ← proof
-docs/           # architecture, phases, runbooks
-docs/demo/      # demo recording
+platform/
+  gateway/        FastAPI app, HTTP helpers, routing state, recording service
+  tenant/         YAML tenants, constant-time auth, bounded process-local RPM
+  router/         round-robin, least-load, prefix-aware strategies + bounded owner map
+  recorder/       SQLite WAL recorder, replay/fault helpers, retention CLI
+  observability/  Prometheus metrics, request event ring, OTel hooks
+  registry/       worker registry
+workers/          async OpenAI-compatible HTTP client
+evals/            SQL tasks, reference agent, pass^k stats, regression gate, demo
+benchmarks/       recorder overhead, routing matrix, load demo
+dashboard/        static live request feed
+configs/          demo tenants and worker registry
+docs/             curated architecture, claims, results, limits, runbook
+results/          measured artifacts (CSV, JSON, charts, write-ups)
 ```
 
 ---
 
-## Tests
+## Development
 
 ```powershell
-uv run pytest platform workers benchmarks evals -q
+python -m pytest platform workers benchmarks evals -q
+uvx ruff check .
+python evals/demo.py
 ```
 
----
+The dev setup uses system Python 3.12.10 (CI uses 3.12). The test suite is offline and uses fakes for workers and providers. CI installs only the gateway/worker/benchmark dependencies; the GPU experiments under `fundamentals/` are separate.
 
-## Non-goals (explicit)
-
-- Multi-region / RDMA / DistServe-as-implemented  
-- Claiming router `cache_signal` as vLLM automatic prefix-cache hit rate  
-- Multi-replica-safe RPM or event bus (labeled **process-local**)  
-- KEDA / Helm as a live cluster (planning sketches only)
+See [docs/RUNBOOK.md](docs/RUNBOOK.md) for environment variables, the recorder database, observability, and real-provider spike commands.
 
 ---
 
-## License / key
+## License
 
-Demo API key in-repo is synthetic (`sk-atlas-demo-key`). Do not use it outside local demos.
+MIT. The demo API keys in `configs/` are synthetic (`sk-atlas-demo-key`, `sk-atlas-other-key`); do not reuse them outside local demos.

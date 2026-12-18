@@ -122,7 +122,9 @@ def test_same_seed_same_failures_different_seed_different_failures(env):
         for s in range(30):
             _post(client, run, s, seed=seed)
 
-    schedule = lambda run: [_fault_of(rec, run, s) for s in range(30)]
+    def schedule(run):
+        return [_fault_of(rec, run, s) for s in range(30)]
+
     assert schedule("a1") == schedule("a2") != schedule("b1")
 
 

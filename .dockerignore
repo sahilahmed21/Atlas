@@ -1,0 +1,16 @@
+.git
+.venv
+.pytest_cache
+__pycache__
+*.py[cod]
+*.db
+*.sqlite*
+*.log
+atlas_runs.db
+models
+results
+docs
+fundamentals
+notebooks
+benchmarks
+evals

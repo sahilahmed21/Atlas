@@ -1,0 +1,29 @@
+# Prometheus config for the root docker-compose stack (gateway runs as a service).
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: atlas-gateway
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials: sk-atlas-ops-key
+    static_configs:
+      - targets: ["gateway:8080"]
+        labels:
+          service: gateway
+
+  - job_name: atlas-worker-a
+    static_configs:
+      - targets: ["host.docker.internal:8001"]
+        labels:
+          service: worker
+          replica: a
+
+  - job_name: atlas-worker-b
+    static_configs:
+      - targets: ["host.docker.internal:8002"]
+        labels:
+          service: worker
+          replica: b

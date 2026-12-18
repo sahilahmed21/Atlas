@@ -1,7 +1,6 @@
 """RED/GREEN Phase 12: record/replay at the gateway (non-stream)."""
 
 import asyncio
-import json
 from pathlib import Path
 
 import httpx
@@ -147,7 +146,8 @@ def test_replay_missing_step_is_404_and_changed_request_is_a_divergence(env):
 
 def test_record_mode_requires_permission_run_id_and_step(env):
     client, up, rec, _ = env
-    post = lambda headers: client.post("/v1/chat/completions", headers=headers, json=_body())
+    def post(headers):
+        return client.post("/v1/chat/completions", headers=headers, json=_body())
 
     assert post(_h(key="sk-c", mode="record", run="r", step=0)).status_code == 403
     assert post(_h(mode="record", step=0)).status_code == 400
@@ -223,6 +223,7 @@ def test_recorder_failure_is_a_503_not_a_silent_loss(tmp_path: Path):
 
     assert res.status_code == 503
     assert res.json()["error"]["type"] == "recorder_unavailable"
+    assert res.headers["retry-after"] == "1"  # not recorded: the client retries the same step
 
 
 def test_fifty_concurrent_runs_do_not_contaminate_each_other(tmp_path: Path):

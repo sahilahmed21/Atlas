@@ -2,7 +2,7 @@
 
 Reads results/phase1/naive_load.csv, writes results/phase1/oom_latency_curve.png.
 
-Protocol: docs/phases/phase-1/02_naive_baseline.md
+Protocol and results: docs/RESULTS.md (Phase 1)
 """
 
 from __future__ import annotations

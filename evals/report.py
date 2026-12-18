@@ -13,6 +13,8 @@ def per_task_counts(rows: Sequence[dict[str, Any]]) -> dict[str, tuple[int, int]
     """task_id -> (trials n, successes c)."""
     counts: dict[str, list[int]] = {}
     for r in rows:
+        if r.get("status") == "provider_error":  # infrastructure failure, not an agent result
+            continue
         n_c = counts.setdefault(r["task_id"], [0, 0])
         n_c[0] += 1
         n_c[1] += int(r["passed"])
@@ -28,17 +30,27 @@ def _metric(values: list[float], seed: int) -> dict[str, Any]:
 
 
 def summarize(rows: Sequence[dict[str, Any]], k: int, seed: int = 0) -> dict[str, Any]:
-    counts = per_task_counts(rows)
-    if not counts:
+    all_counts = per_task_counts(rows)
+    if not all_counts:
         raise ValueError("no results")
-    if min(n for n, _ in counts.values()) < k:
-        raise ValueError(f"every task needs at least k={k} trials")
+    counts = {t: nc for t, nc in all_counts.items() if nc[0] >= k}
+    if not counts:
+        raise ValueError(f"no task has at least k={k} scored trials")
     at1 = [pass_at_k(n, c, 1) for n, c in counts.values()]
     atk = [pass_at_k(n, c, k) for n, c in counts.values()]
     hatk = [pass_hat_k(n, c, k) for n, c in counts.values()]
-    failed = [r for r in rows if not r["passed"]]
+    scored = [r for r in rows if r.get("status") != "provider_error"]
+    failed = [r for r in scored if not r["passed"]]
+    provider_tags = Counter(t for r in rows for t in r["tags"] if t.startswith("provider_"))
     return {
         "tasks": len(counts),
+        # tasks left out because provider errors removed too many of their trials (infrastructure, not agent)
+        "tasks_dropped": sorted(set(all_counts) - set(counts)),
+        "trials_scored": len(scored),
+        "provider_errors": {
+            "runs": sum(r.get("status") == "provider_error" for r in rows),
+            "by_tag": dict(provider_tags),
+        },
         "k": k,
         "pass_at_1": _metric(at1, seed),
         "pass_at_k": _metric(atk, seed),

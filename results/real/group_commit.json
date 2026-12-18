@@ -1,0 +1,74 @@
+{
+ "method": "benchmarks/recorder_overhead.py measure(), 3 steps, 5 repeats per size, same session, in-process ASGI, instant upstream",
+ "before_serial_commit": {
+  "1": {
+   "added_p50_ms_median": 0.695,
+   "added_p50_all": [
+    0.162,
+    0.899,
+    0.72,
+    0.655,
+    0.695
+   ],
+   "added_p95_ms_median": -0.879
+  },
+  "10": {
+   "added_p50_ms_median": 14.421,
+   "added_p50_all": [
+    15.853,
+    14.421,
+    14.269,
+    14.653,
+    14.263
+   ],
+   "added_p95_ms_median": 14.943
+  },
+  "50": {
+   "added_p50_ms_median": 79.754,
+   "added_p50_all": [
+    79.754,
+    76.6,
+    75.111,
+    82.413,
+    80.322
+   ],
+   "added_p95_ms_median": 84.273
+  }
+ },
+ "after_group_commit": {
+  "1": {
+   "added_p50_ms_median": 0.652,
+   "added_p50_all": [
+    0.721,
+    1.127,
+    0.652,
+    0.426,
+    0.441
+   ],
+   "added_p95_ms_median": -1.189
+  },
+  "10": {
+   "added_p50_ms_median": 16.021,
+   "added_p50_all": [
+    14.565,
+    16.6,
+    16.021,
+    15.566,
+    19.049
+   ],
+   "added_p95_ms_median": 17.217
+  },
+  "50": {
+   "added_p50_ms_median": 76.7,
+   "added_p50_all": [
+    76.28,
+    75.236,
+    79.052,
+    76.7,
+    78.51
+   ],
+   "added_p95_ms_median": 85.613
+  }
+ },
+ "note": "write transactions for 200 writes at 50 concurrent runs: 4 after group commit. p50 unchanged within noise: the cost is per-request event-loop CPU, not SQLite commit."
+}

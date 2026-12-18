@@ -172,6 +172,60 @@ def test_get_run_lists_step_summaries_without_bodies(tmp_path: Path):
     assert "SECRET" not in repr(run)
 
 
+def test_get_run_paginates_with_cursor(tmp_path: Path):
+    from recorder import Recorder
+
+    async def go():
+        rec = Recorder(tmp_path / "runs.db")
+        try:
+            for i in range(5):
+                await rec.commit_step(_step(step=i, req_hash=f"h{i}"))
+            return (
+                await rec.get_run("a", "r1", limit=2),
+                await rec.get_run("a", "r1", limit=2, after_step=1),
+                await rec.get_run("a", "r1", limit=2, after_step=3),
+                await rec.get_run("a", "r1", limit=0),
+            )
+        finally:
+            rec.close()
+
+    first, second, third, empty = _run(go())
+    assert [s["step"] for s in first["steps"]] == [0, 1]
+    assert first["has_more"] is True and first["next_step"] == 1
+    assert [s["step"] for s in second["steps"]] == [2, 3]
+    assert second["has_more"] is True and second["next_step"] == 3
+    assert [s["step"] for s in third["steps"]] == [4]
+    assert third["has_more"] is False and third["next_step"] == 4
+    assert empty["steps"] == [] and empty["has_more"] is True
+
+
+def test_v1_database_is_migrated_with_step_index(tmp_path: Path):
+    import sqlite3
+
+    from recorder import Recorder
+
+    path = tmp_path / "runs.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        "CREATE TABLE runs (tenant_id TEXT, run_id TEXT, created_at REAL, status TEXT);"
+        "CREATE TABLE steps (tenant_id TEXT, run_id TEXT, step INTEGER);"
+        "PRAGMA user_version=1;"
+    )
+    conn.close()
+
+    rec = Recorder(path)
+    rec.close()
+
+    conn = sqlite3.connect(path)
+    try:
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        indexes = {r[1] for r in conn.execute("PRAGMA index_list(steps)")}
+    finally:
+        conn.close()
+    assert version == 2
+    assert "steps_by_run" in indexes
+
+
 def test_concurrent_commits_store_every_distinct_step(tmp_path: Path):
     from recorder import Recorder
 
@@ -223,5 +277,42 @@ def test_purge_before_deletes_old_runs_with_their_steps_and_keeps_newer(tmp_path
         assert deleted == 1
         assert _run(rec.get_run("a", "old")) is None and _run(rec.get_step("a", "old", 0)) is None
         assert _run(rec.get_run("a", "new"))["steps"][0]["step"] == 0
+    finally:
+        rec.close()
+
+
+def test_group_commit_batches_concurrent_writes_into_fewer_transactions(tmp_path: Path):
+    from recorder import Recorder
+
+    rec = Recorder(tmp_path / "r.db")
+
+    async def go():
+        await asyncio.gather(*(rec.commit_step(_step(run=f"r{i}")) for i in range(100)))
+
+    try:
+        _run(go())
+        assert rec.commits < 100
+        assert all(_run(rec.get_step("a", f"r{i}", 0)) is not None for i in range(100))
+    finally:
+        rec.close()
+
+
+def test_one_failing_write_in_a_batch_does_not_roll_back_the_others(tmp_path: Path):
+    from recorder import Recorder, StepConflict
+
+    rec = Recorder(tmp_path / "r.db")
+    _run(rec.commit_step(_step(run="x", req_hash="h0")))
+
+    async def go():
+        bad = rec.commit_step(_step(run="x", req_hash="DIFFERENT"))
+        good = [rec.commit_step(_step(run=f"g{i}")) for i in range(30)]
+        return await asyncio.gather(bad, *good, return_exceptions=True)
+
+    try:
+        results = _run(go())
+        assert isinstance(results[0], StepConflict)
+        assert not any(isinstance(r, Exception) for r in results[1:])
+        assert all(_run(rec.get_step("a", f"g{i}", 0)) is not None for i in range(30))
+        assert _run(rec.get_step("a", "x", 0)).req_hash == "h0"
     finally:
         rec.close()

@@ -4,7 +4,6 @@ import asyncio
 import json
 from pathlib import Path
 
-import pytest
 from fastapi.testclient import TestClient
 
 MODEL = "Qwen/Qwen2.5-0.5B-Instruct"
