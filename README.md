@@ -53,6 +53,46 @@ docker compose up --build
 
 See [docs/RESULTS.md](docs/RESULTS.md) for every number and [docs/CLAIMS.md](docs/CLAIMS.md) for what must not be claimed.
 
+## Current project status
+
+The current focus is the agent recorder and its offline reliability-evaluation workflow. Phase 1
+correctness work is complete: gateway refusals can be retried at the same recording step, the
+provider spike has a hard request cap that preserves completed results, and the paired gate has a
+synthetic calibration study. The calibration estimates 1.7–3.8% false positives against a nominal
+2.5%; at the demo's 16 tasks x 6 trials, power to catch the tested 0.8 -> 0.5 regression is 50.3%.
+These are synthetic results, not real-model validation.
+
+The next proposed work is a real-model `pass^k` evaluation. It has not been run or approved as a
+completed phase. The free-tier Gemini run is only a connectivity spike. A client-side HTTP timeout
+can still abort an eval, and the current spike script's default model differs from the saved result
+artifact; see [NEXT_PHASES.md](NEXT_PHASES.md) for these open items and the proposed design.
+
+## Architecture at a glance
+
+```text
+Agent / OpenAI-compatible client
+             |
+             v
+      FastAPI gateway
+  auth -> limits -> tenant model allowlist
+             |
+       live / record / replay
+        /             \
+       v               v
+ router + workers   SQLite flight recorder
+       |               |
+       +--- metrics, traces, request events
+                       |
+             eval runner / replay / gate
+```
+
+The recorder is integrated into the gateway request path. In record mode it stores the canonical
+request hash and response bytes for each tenant-scoped run step. Replay checks the request and
+returns the stored gateway response without calling a worker. The eval harness uses this contract
+to capture tool-calling agent trials, replay them offline, and compare paired baseline and candidate
+results. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
+[docs/AGENT_RECORDER.md](docs/AGENT_RECORDER.md) for component and API details.
+
 ### What is not established
 
 - No full real-model `pass^k` eval yet. A free-tier Gemini connectivity spike exists, but it is rate-limited and is not an eval result.

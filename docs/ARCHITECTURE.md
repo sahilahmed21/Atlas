@@ -138,7 +138,7 @@ CREATE TABLE steps (
 - **Fail-closed replay.** A missing or divergent step is an error. Silent live fallback would make a "replay" run meaningless.
 - **Deterministic faults over random mocks.** A seed and step fully determine the fault, so failures are reproducible in CI and in a paper.
 - **Process-local state.** It keeps the gateway dependency-free and honest. The docs say exactly where it stops scaling.
-- **Curated docs over phase logs.** The repo keeps architecture, claims, results, limits, and a runbook. Historical notes live outside the repository.
+- **Curated docs with retained phase evidence.** The repo keeps architecture, claims, results, limits, and a runbook alongside phase notes and reproducible result artifacts. The curated docs state the supported claims; phase notes preserve the reasoning and findings behind recent changes.
 
 ## Related documents
 
