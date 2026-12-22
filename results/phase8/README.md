@@ -1,5 +1,8 @@
 # Phase 8: prefix load gate
 
+> **Superseded (2026-12-22).** These latency and hit-rate results do not measure the effect of
+> routing and support no claim. See [why](../../notes/core-issues-research.md#2-routing-what-the-evidence-actually-measures). Kept as a record of the earlier work.
+
 | File | Role |
 | --- | --- |
 | `gate_matrix.csv` | round-robin / sticky / gated, simulated |

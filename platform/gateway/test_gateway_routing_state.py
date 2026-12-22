@@ -122,23 +122,42 @@ def test_prefix_aware_owner_writeback_and_hit(tmp_path: Path):
     assert app.state.prefix_owners, "owner map must be claimed after miss"
 
 
-def test_prefix_aware_load_gate_breaks_sticky_under_served_pressure(tmp_path: Path):
-    """AC-004: with load_margin>0, soft served pressure breaks sticky to cooler worker."""
+def test_load_gate_ignores_requests_that_already_finished(tmp_path: Path):
+    """The gate's load is in-flight requests only, so sequential traffic stays sticky."""
     app, _fake = _app(tmp_path, "prefix_aware", load_margin=1)
     client = TestClient(app)
 
-    r1 = _chat(client, "q1")
-    assert r1.status_code == 200
-    assert r1.headers["x-atlas-cache-signal"] == "miss"
-    owner = r1.headers["x-atlas-worker-id"]
+    signals = [_chat(client, f"q{i}").headers["x-atlas-cache-signal"] for i in range(4)]
 
-    r2 = _chat(client, "q2")
-    assert r2.status_code == 200
-    # served[owner]=1, alt=0, margin=1 → break on second request
-    assert r2.headers["x-atlas-cache-signal"] == "hit_broken"
-    assert r2.headers["x-atlas-worker-id"] != owner
-    reason = r2.headers["x-atlas-route-reason"].lower()
+    assert signals == ["miss", "hit", "hit", "hit"]
+
+
+def test_load_gate_breaks_sticky_while_owner_has_a_request_in_flight(tmp_path: Path):
+    app, _fake = _app(tmp_path, "prefix_aware", load_margin=1)
+    client = TestClient(app)
+    owner = _chat(client, "q1").headers["x-atlas-worker-id"]
+    app.state.loads[owner] = 1  # one request still running on the owner
+
+    res = _chat(client, "q2")
+
+    assert res.headers["x-atlas-cache-signal"] == "hit_broken"
+    assert res.headers["x-atlas-worker-id"] != owner
+    reason = res.headers["x-atlas-route-reason"].lower()
     assert "gate" in reason and "sticky break" in reason
+
+
+def test_create_app_keeps_the_callers_empty_loads_dict(tmp_path: Path):
+    from app import create_app
+
+    loads: dict[str, int] = {}
+    app = create_app(
+        tenants_path=_tenants_yaml(tmp_path / "tenants.yaml"),
+        workers_path=_workers_yaml(tmp_path / "workers.yaml"),
+        worker_client_factory=lambda _url: FakeWorkerClient(),
+        loads=loads,
+    )
+
+    assert app.state.loads is loads
 
 
 def test_loads_return_to_zero_after_non_stream(tmp_path: Path):

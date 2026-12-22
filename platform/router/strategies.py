@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import threading
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
@@ -47,8 +48,18 @@ def _require_workers(workers: Sequence[Any]) -> None:
         raise ValueError("no eligible workers")
 
 
-def _least_load_worker(workers: Sequence[Any], loads: dict[str, int]) -> Any:
-    return min(workers, key=lambda w: (loads.get(w.id, 0), w.id))
+def _least_load_worker(
+    workers: Sequence[Any],
+    loads: dict[str, int],
+    owners: Mapping[str, str] | None = None,
+    key: str = "",
+) -> Any:
+    """Least loaded; ties go to fewest owned prefixes, then a per-prefix hash."""
+    owned = Counter((owners or {}).values())
+    return min(
+        workers,
+        key=lambda w: (loads.get(w.id, 0), owned[w.id], prefix_hash(f"{key}:{w.id}")),
+    )
 
 
 class RoundRobinRouter:
@@ -70,6 +81,10 @@ class RoundRobinRouter:
 
 
 class LeastLoadRouter:
+    def __init__(self) -> None:
+        self._ties = 0
+        self._lock = threading.Lock()
+
     def choose(
         self,
         workers: Sequence[Any],
@@ -78,7 +93,12 @@ class LeastLoadRouter:
     ) -> RouteDecision:
         _require_workers(workers)
         loads = loads or {}
-        best = _least_load_worker(workers, loads)
+        # Rotate ties: breaking them by prefix would make this baseline sticky when idle.
+        low = min(loads.get(w.id, 0) for w in workers)
+        tied = [w for w in workers if loads.get(w.id, 0) == low]
+        with self._lock:
+            best = tied[self._ties % len(tied)]
+            self._ties += 1
         load = loads.get(best.id, 0)
         return RouteDecision(
             worker_id=best.id,
@@ -111,7 +131,7 @@ class PrefixAwareRouter:
         if owner and owner in by_id:
             if self.load_margin > 0:
                 owner_load = loads.get(owner, 0)
-                alt = _least_load_worker(workers, loads)
+                alt = _least_load_worker(workers, loads, owners, key)
                 alt_load = loads.get(alt.id, 0)
                 if owner_load >= alt_load + self.load_margin and alt.id != owner:
                     return RouteDecision(
@@ -130,7 +150,7 @@ class PrefixAwareRouter:
                 reason=f"hit: prefix={key[:8]} -> {owner}",
                 cache_signal="hit",
             )
-        claim = _least_load_worker(workers, loads)
+        claim = _least_load_worker(workers, loads, owners, key)
         return RouteDecision(
             worker_id=claim.id,
             strategy="prefix_aware",

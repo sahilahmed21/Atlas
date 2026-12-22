@@ -16,6 +16,7 @@ for _p in (
     "platform/tenant",
     "platform/registry",
     "platform/observability",
+    "platform/recorder",
     "workers",
     "benchmarks",
 ):
@@ -23,7 +24,9 @@ for _p in (
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app import create_app  # noqa: E402
 from fake_worker import SimulatedWorkerClient  # noqa: E402
+from openai_worker_client import OpenAIWorkerClient  # noqa: E402
 from traffic import MODEL, build_trace  # noqa: E402
 
 DEFAULT_OUT = ROOT / "results" / "phase5" / "routing_matrix.csv"
@@ -128,9 +131,6 @@ def _run_cell(
     replica_mode: str = "",
     load_margin: int = 0,
 ) -> dict[str, Any]:
-    from app import create_app
-    from openai_worker_client import OpenAIWorkerClient
-
     cell_dir = tmp / f"{strategy}_{pattern}_m{load_margin}"
     cell_dir.mkdir(parents=True, exist_ok=True)
     if worker_mode == "live":
@@ -180,6 +180,7 @@ def _run_cell(
         req = dict(body)
         if worker_mode == "live":
             req["stream"] = True
+            req["stream_options"] = {"include_usage": True}  # needed for tokens/s
             with client.stream(
                 "POST",
                 "/v1/chat/completions",
@@ -230,7 +231,7 @@ def _run_cell(
         "n": n,
         "ttft_p50_ms": round(_percentile(ttfts_sorted, 0.50), 3),
         "ttft_p95_ms": round(_percentile(ttfts_sorted, 0.95), 3),
-        "tokens_per_s_mean": round(statistics.mean(tokens), 3) if tokens else 0.0,
+        "tokens_per_s_mean": round(statistics.mean(tokens), 3) if tokens else None,
         "cache_hit_pct": round(100.0 * hits / cache_n, 2) if cache_n else 0.0,
         "hit_broken_pct": round(100.0 * broken / cache_n, 2) if cache_n else 0.0,
         "worker_skew": round(skew, 3),
@@ -341,7 +342,7 @@ def main() -> None:
     parser.add_argument(
         "--phase8",
         action="store_true",
-        help="high_reuse × RR / prefix / prefix+gate → results/phase8/gate_matrix.csv",
+        help="high_reuse × RR / prefix / prefix+gate -> results/phase8/gate_matrix.csv",
     )
     args = parser.parse_args()
 

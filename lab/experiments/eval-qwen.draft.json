@@ -1,0 +1,74 @@
+{
+  "kind": "eval",
+  "hypothesis": "DRAFT, prediction not approved: Qwen2.5-7B-Instruct-AWQ is more reliable than Qwen2.5-3B-Instruct on the SQL-agent tasks",
+  "arms": [
+    {
+      "name": "qwen3b",
+      "model": "Qwen/Qwen2.5-3B-Instruct",
+      "quantization": null,
+      "revision": "aa8e72537993ba99e69dfaafa59ed015b17504d1"
+    },
+    {
+      "name": "qwen7b-awq",
+      "model": "Qwen/Qwen2.5-7B-Instruct-AWQ",
+      "quantization": "awq",
+      "revision": "b25037543e9394b818fdfca67ab2a00ecc7dd641"
+    }
+  ],
+  "serving": {
+    "vllm_version": "0.26.0",
+    "max_model_len": 4096,
+    "tool_call_parser": "hermes"
+  },
+  "temperature": 0.7,
+  "seed_base": 20261222,
+  "tasks": [
+    "customers_in_north",
+    "customers_in_south",
+    "customers_in_east",
+    "customers_in_west",
+    "paid_total_retail",
+    "paid_total_smb",
+    "paid_total_enterprise",
+    "orders_paid",
+    "orders_refunded",
+    "orders_pending",
+    "avg_paid_north",
+    "avg_paid_south",
+    "avg_paid_east",
+    "avg_paid_west",
+    "top_region_paid",
+    "customers_without_orders",
+    "max_order",
+    "paid_customers_2023",
+    "paid_customers_2024",
+    "top_segment",
+    "refunded_total",
+    "big_paid_retail",
+    "big_paid_smb",
+    "big_paid_enterprise",
+    "top_customer_paid",
+    "orders_2024_m1",
+    "orders_2024_m2",
+    "orders_2024_m3",
+    "orders_2024_m4",
+    "orders_2024_m5",
+    "orders_2024_m6",
+    "total_orders"
+  ],
+  "k": 12,
+  "grader_primary": "normalized",
+  "grader_version": "2",
+  "infra_retry_max": 2,
+  "max_skipped_tasks": 0,
+  "comparison": "paired_by_task",
+  "prediction": {
+    "metric": "pass_hat_k",
+    "contrast": [
+      "qwen7b-awq",
+      "qwen3b"
+    ],
+    "direction": "higher",
+    "threshold_points": 10
+  }
+}

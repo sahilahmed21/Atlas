@@ -1,5 +1,7 @@
 # Results
 
+`phase5/`, `phase5-live/` and `phase8/` are superseded: see [docs/CLAIMS.md](../docs/CLAIMS.md#superseded-results).
+
 Measured artifacts only. Narrative and caveats live in [docs/RESULTS.md](../docs/RESULTS.md) and [docs/CLAIMS.md](../docs/CLAIMS.md).
 
 | Folder | Contents | Kind |

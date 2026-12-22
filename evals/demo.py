@@ -8,6 +8,7 @@ nothing about any real LLM: it demonstrates the recording / replay / reliability
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
 import sys
@@ -93,6 +94,7 @@ def main(workdir: Path) -> dict:
 
 
 if __name__ == "__main__":
+    argparse.ArgumentParser(description=__doc__).parse_args()
     root = Path(__file__).resolve().parents[1]
     for sub in ("platform/gateway", "platform/tenant", "platform/registry", "platform/router",
                 "platform/observability", "platform/recorder", "workers", "evals"):

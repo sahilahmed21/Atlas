@@ -5,6 +5,7 @@
 Run it from cron / Task Scheduler. Safe while the gateway runs (WAL; one short write transaction).
 """
 
+import argparse
 import asyncio
 import sys
 import time
@@ -23,4 +24,8 @@ def main(db: str, days: float) -> int:
 
 
 if __name__ == "__main__":
-    print(f"deleted {main(sys.argv[1], float(sys.argv[2]))} runs")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("db")
+    parser.add_argument("days", type=float)
+    args = parser.parse_args()
+    print(f"deleted {main(args.db, args.days)} runs")

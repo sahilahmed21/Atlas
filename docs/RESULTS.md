@@ -59,7 +59,10 @@ This is a feasibility result, not a throughput result. The current artifacts do 
 
 These are CPU models. They illustrate mechanisms; they are not GPU measurements.
 
-## Phase 5: routing simulation
+## Phase 5: routing simulation (superseded)
+
+> **Superseded (2026-12-22).** These latency and hit-rate results do not measure the effect of
+> routing and support no claim. See [why](../notes/core-issues-research.md#2-routing-what-the-evidence-actually-measures). Kept as a record of the earlier work.
 
 `results/phase5/routing_matrix.csv`; `worker_mode=simulated`, soft saturation, n=24 per cell.
 
@@ -76,9 +79,12 @@ These are CPU models. They illustrate mechanisms; they are not GPU measurements.
 | steady | round_robin | 147.5 | 281.25 | 0 | 0.5 |
 | steady | prefix_aware | 297.5 | 556.25 | 91.67 | 1.0 |
 
-In the simulation, naive prefix affinity wins cache hits and loses latency because it pins all traffic to one soft-saturated worker. That motivated the Phase 8 load gate.
+The simulator adds latency for every request a worker has already served, so placing all requests on one worker is slower by construction. "Cache hit %" is the router's own header, not an engine measurement.
 
-## Phase 7: live two-worker routing
+## Phase 7: live two-worker routing (superseded)
+
+> **Superseded (2026-12-22).** These latency and hit-rate results do not measure the effect of
+> routing and support no claim. See [why](../notes/core-issues-research.md#2-routing-what-the-evidence-actually-measures). Kept as a record of the earlier work.
 
 `results/phase5-live/routing_matrix_live.csv`; Colab T4, vLLM 0.26.0, time-sliced dual replicas, n=24.
 
@@ -87,9 +93,12 @@ In the simulation, naive prefix affinity wins cache hits and loses latency becau
 | round_robin | 28.557 | 36.400 | 0 | 0.5 |
 | prefix_aware | 33.320 | 44.787 | 95.83 | 1.0 |
 
-Live sticky routing produced the expected affinity (95.83% hits, skew 1.0) but was about 17% slower at p50 on this run. The simulated 2x penalty did not reproduce; a smaller sticky penalty did.
+The prompts shared a single 16-token KV block, so routing could save almost nothing. The difference between strategies cannot be attributed to routing.
 
-## Phase 8: load gate
+## Phase 8: load gate (superseded)
+
+> **Superseded (2026-12-22).** These latency and hit-rate results do not measure the effect of
+> routing and support no claim. See [why](../notes/core-issues-research.md#2-routing-what-the-evidence-actually-measures). Kept as a record of the earlier work.
 
 `results/phase8/gate_matrix.csv` (simulation) and `results/phase8/gate_matrix_live.csv` (T4, n=24).
 
@@ -101,7 +110,7 @@ Live three-way:
 | prefix_aware (sticky) | 0 | 26.441 | 32.300 | 95.83 | 0 | 1.0 |
 | prefix_aware + gate | 1 | 33.174 | 49.017 | 45.83 | 50.0 | 0.5 |
 
-The gate mechanics are confirmed: it breaks half the cache hits and restores skew from 1.0 to 0.5. The TTFT benefit is **not** confirmed on that run; sticky was fastest and gated landed between sticky and round-robin.
+The rows show the gate changing placement. They say nothing about TTFT.
 
 ## Provider connectivity spike
 
@@ -109,13 +118,13 @@ The gate mechanics are confirmed: it breaks half the cache hits and restores ske
 
 | Metric | Value |
 | --- | ---: |
-| Trials | 8 |
+| Trials | 6 |
 | Answered / passed | 3 |
-| `provider_error` | 5 |
+| `provider_error` | 3 |
 | Requests | 39 |
 | Errors | 27 |
 
-The failures are `429` rate limits, not agent logic. This is connectivity and retry evidence, not an eval result, and it is why the repository does not claim real-model `pass^k`.
+The failures are `429` rate limits, not agent logic. The artifact's `repeat_runs_differ: true` is meaningless: it compared request hashes, which differ per trial by construction (fixed in `evals/spike.py`; the spike was not rerun). This is connectivity and retry evidence, not an eval result, and it is why the repository does not claim real-model `pass^k`.
 
 ## Demo
 
@@ -125,7 +134,8 @@ The failures are `429` rate limits, not agent logic. This is connectivity and re
 
 - No real-model `pass^k`, no LLM judge, no human failure taxonomy.
 - No multi-node, RDMA, DistServe, or Kubernetes deployment.
-- No evidence that prefix-aware routing improves live latency.
+- No valid evidence about prefix-aware routing latency in either direction.
+- No Atlas Lab experiment has been run on real hardware or a real model.
 - No claim that one run generalizes across models, GPUs, or traffic patterns.
 
 See [CLAIMS.md](CLAIMS.md) for allowed wording and [LIMITS.md](LIMITS.md) for unimplemented scope.

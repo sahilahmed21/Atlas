@@ -37,6 +37,7 @@ MAX_CONSECUTIVE_HTTP_ERRORS = 3
 MAX_PROVIDER_RETRIES = 6  # consecutive real provider errors before the run is abandoned
 MAX_RATE_LIMIT_RETRIES = 6
 MAX_BACKOFF_S = 60.0
+MAX_TRANSPORT_RETRIES = 2  # client timeouts / connection failures in a row
 
 
 def _backoff_s(base_s: float, attempt: int) -> float:
@@ -65,7 +66,8 @@ def _gateway_retry_after(res: httpx.Response) -> float | None:
 @dataclass
 class AgentResult:
     final_text: str | None
-    status: str  # answered | no_tool | max_steps | http_error | rate_limited | gateway_unavailable | replay_error
+    status: str  # answered | no_tool | max_steps | http_error | replay_error | provider_error
+    #             | rate_limited | gateway_unavailable | client_timeout
     requests: int
     tool_calls: int
     tags: list[str] = field(default_factory=list)
@@ -87,6 +89,8 @@ async def run_agent(
     pacer: Any = None,
     provider_backoff_s: float = 5.0,
     require_tool: bool = True,
+    temperature: float = 0,
+    seed: int | None = None,
 ) -> AgentResult:
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": SYSTEM},
@@ -94,7 +98,7 @@ async def run_agent(
     ]
     tags: list[str] = []
     tool_calls = http_errors = provider_errors = requests = turns = rate_limits = 0
-    successful_tool_calls = step = 0
+    successful_tool_calls = step = transport_errors = 0
     while turns < max_steps:
         requests += 1
         if pacer is not None and mode == "record":
@@ -104,11 +108,25 @@ async def run_agent(
         if fault_seed is not None and mode == "record":
             headers["x-atlas-fault-seed"] = str(fault_seed)
             headers["x-atlas-fault-rate"] = str(1.0 if fault_rate is None else fault_rate)
-        res = await client.post(
-            "/v1/chat/completions", headers=headers,
-            json={"model": model, "messages": messages, "tools": TOOLS, "tool_choice": "auto",
-                  "temperature": 0, "user": user_tag or run_id},
-        )
+        body = {"model": model, "messages": messages, "tools": TOOLS, "tool_choice": "auto",
+                "temperature": temperature, "user": user_tag or run_id}
+        if seed is not None:  # omitted when unset, so older recordings still replay
+            body["seed"] = seed
+        try:
+            res = await client.post("/v1/chat/completions", headers=headers, json=body)
+        except httpx.TransportError as exc:
+            # The gateway may or may not have recorded the step: resend the SAME step. A recorded
+            # one is served back unchanged, an unrecorded one runs now.
+            reason = ("client_timeout" if isinstance(exc, httpx.TimeoutException)
+                      else "gateway_unavailable")
+            tags.append(reason)
+            transport_errors += 1
+            if transport_errors > MAX_TRANSPORT_RETRIES:
+                return AgentResult(None, reason, requests, tool_calls, _uniq(tags))
+            if mode == "record":
+                await asyncio.sleep(_backoff_s(provider_backoff_s, transport_errors))
+            continue
+        transport_errors = 0
         retry_after = _gateway_retry_after(res)
         if retry_after is not None:
             # The gateway refused before recording anything (throttle or recorder busy): resend the
@@ -139,9 +157,9 @@ async def run_agent(
         try:
             if res.status_code != 200:
                 raise ValueError(f"http {res.status_code}")
-            message = res.json()["choices"][0]["message"]
+            message = _assistant_message(res.json())
             http_errors = 0
-        except (ValueError, KeyError, IndexError):
+        except (ValueError, KeyError, IndexError, TypeError):
             if mode == "replay":  # a replay that cannot be served is a divergence, not a retry
                 return AgentResult(None, "replay_error", requests, tool_calls, tags + ["replay_error"])
             tags.append("http_error" if res.status_code != 200 else "malformed_response")
@@ -173,6 +191,17 @@ async def run_agent(
     return AgentResult(None, "max_steps", requests, tool_calls, _uniq(tags + ["max_steps"]))
 
 
+def _assistant_message(body: Any) -> dict[str, Any]:
+    """The reply's message, or an error: a shape the loop cannot read is the model's failure."""
+    message = body["choices"][0]["message"]
+    if not (isinstance(message, dict)
+            and isinstance(message.get("content"), str | None)
+            and isinstance(message.get("tool_calls"), list | None)
+            and all(isinstance(c, dict) for c in message.get("tool_calls") or [])):
+        raise ValueError("malformed assistant message")
+    return message
+
+
 def _provider_error_code(res: httpx.Response) -> str | None:
     """'429' / '503' for a real upstream failure relayed by the gateway, '' when the code is
     unknown, None when the response is not a provider error. Injected faults are not provider
@@ -186,6 +215,8 @@ def _provider_error_code(res: httpx.Response) -> str | None:
     if err.get("type") != "upstream_error":
         return None
     match = re.search(r"Worker error: (\d+)", err.get("message", ""))
+    if match and match.group(1) == "400":
+        return None  # the conversation itself was refused (e.g. too long): scored, not an outage
     return match.group(1) if match else ""
 
 
