@@ -21,7 +21,7 @@ These are not bugs hidden behind a caveat. They are the deliberate scope of a si
 - Replay is only as strong as the request hash. A semantically identical request with a different canonical form is a `409`, by design.
 - Run closure is best-effort in `finally`. A hard process kill can leave a run `open`.
 - The recorder stores prompts and responses in plain bytes. Treat the SQLite file as sensitive data.
-- Retention is manual (`python -m platform.recorder.recorder purge --days N`), not an automatic background policy.
+- Retention is manual (`python platform/recorder/purge.py <recorder.db> <days>`), not an automatic background policy.
 - A schema migration is forward-only. There is no downgrade path.
 - Recorder overhead grows with concurrency; the measured numbers are for one machine and an instant fake upstream.
 
@@ -31,14 +31,15 @@ These are not bugs hidden behind a caveat. They are the deliberate scope of a si
 - There is no LLM judge, no human-labeled failure taxonomy, and no inter-rater agreement.
 - The regression gate is calibrated on a small synthetic scenario. It is not a statistical guarantee for a real model.
 - `pass^k` is only meaningful when the same task is run multiple times with a stochastic model. The demo uses deterministic trials to make the machinery visible.
+- The normalized grader has been tested on hand-written phrasings only, not on real model output.
 - Provider runs are subject to rate limits. The free-tier spike produced more `429` errors than answered trials.
 - Cost and latency accounting is per call, not per agent trajectory or per dollar.
 
 ## Routing
 
 - The router's `cache_signal` is not the engine's automatic prefix-cache hit rate. It is Atlas's own affinity signal.
-- Prefix-aware routing is evaluated in a simulation and two small live runs. It is not a general performance claim.
-- The load gate is a heuristic based on in-flight and served counts. It is not llm-d EPP or an engine TTFT predictor.
+- Prefix-aware routing has no valid performance evaluation yet; the earlier simulation and live runs are superseded.
+- The load gate is a heuristic based on in-flight requests. It is not llm-d EPP or an engine TTFT predictor.
 - Least-load can pin to one worker under sequential traffic because in-flight load returns to zero between requests. This is visible in the simulation.
 - There is no queueing model, no deadline scheduling, and no multi-node disaggregation.
 

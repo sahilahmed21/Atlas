@@ -77,7 +77,7 @@ Group commit collapsed 200 writes at 50 concurrent runs into **4 transactions**,
 
 ## Limits
 
-- One gateway replica per recorder file. RPM, `loads`, `served_counts`, `prefix_owners`, and `RequestEventLog` are also process-local.
+- One gateway replica per recorder file. RPM, `loads`, `prefix_owners`, and `RequestEventLog` are also process-local.
 - A worker call whose response is lost before commit (process crash, or a commit failure after the call) is not recoverable: the client's retry calls the worker again.
 - Two concurrent identical steps may both reach the worker; the loser is answered with the winner's stored response (`stored.resp_body != resp.body`).
 - Replay guarantees byte-identical *gateway* output. An agent's final answer is identical only if the agent itself is deterministic given those responses (a changed request shows up as `409 replay_divergence`).
@@ -88,26 +88,27 @@ Group commit collapsed 200 writes at 50 concurrent runs into **4 transactions**,
 `python evals/demo.py` runs the whole loop offline (16 tasks x `k=6` = 96 trials, `ScriptedModel(q=0.8)` baseline vs `ScriptedModel(q=0.5)` candidate).
 
 - `evals/dataset.py`: seeded synthetic SQLite sales DB (`DEFAULT_SEED=20261103`, 120 customers, 800 orders).
-- `evals/tasks.py`: 32 SQL tasks (`TASKS`), `ground_truth`, `tie_margins`, deterministic `grade`.
+- `evals/tasks.py`: 32 SQL tasks (`TASKS`), `ground_truth`, `tie_margins`, deterministic `grade` (strict) and `grade_normalized` (forgives presentation), versioned by `GRADER_VERSION`.
 - `evals/sql_tool.py`: read-only SQLite `SqlTool` (`?mode=ro`, `PRAGMA query_only=ON`, authorizer allowing SELECT/READ/FUNCTION/RECURSIVE only, progress handler timeout, `max_rows=50`).
-- `evals/agent.py`: `run_agent` reference tool-calling loop (`temperature=0`, `tool_choice="auto"`). A final answer is rejected as `no_tool` unless at least one `run_sql` call succeeded. Step counter advances on every recorded response. Gateway refusals (`429` throttle, `503 recorder_unavailable`) carry `Retry-After`, were never recorded, and are resent at the **same** step with bounded, jittered backoff (`MAX_RATE_LIMIT_RETRIES=6`; status `rate_limited` / `gateway_unavailable`); advancing would leave a hole that breaks replay (`results/replay-gap/`). A real provider `502 upstream_error` is recorded and retried at the next step up to `MAX_PROVIDER_RETRIES=6` (`status="provider_error"`), and malformed/non-retryable HTTP responses abort after `MAX_CONSECUTIVE_HTTP_ERRORS=3`.
+- `evals/agent.py`: `run_agent` reference tool-calling loop (`temperature=0` unless set, optional per-trial `seed`, `tool_choice="auto"`; a client timeout or connection failure resends the same step, then ends as `client_timeout` / `gateway_unavailable`). A final answer is rejected as `no_tool` unless at least one `run_sql` call succeeded. Step counter advances on every recorded response. Gateway refusals (`429` throttle, `503 recorder_unavailable`) carry `Retry-After`, were never recorded, and are resent at the **same** step with bounded, jittered backoff (`MAX_RATE_LIMIT_RETRIES=6`; status `rate_limited` / `gateway_unavailable`); advancing would leave a hole that breaks replay (`results/replay-gap/`). A real provider `502 upstream_error` is recorded and retried at the next step up to `MAX_PROVIDER_RETRIES=6` (`status="provider_error"`), and malformed/non-retryable HTTP responses abort after `MAX_CONSECUTIVE_HTTP_ERRORS=3`.
 - `evals/pacing.py`: `Pacer(rpm)` async spacing (`60/rpm` seconds) to stay under provider RPM caps.
-- `evals/runner.py`: `run_eval` (`k` trials per task, bounded `concurrency`, one recorded run per trial, closes the run via `/atlas/runs/{run_id}/end` in a `finally` block).
+- In record mode the gateway runs one attempt per (tenant, run, step) at a time: a resend that arrives while the first attempt is still running waits for it and is served its recorded bytes. This holds within one gateway process.
+- `evals/runner.py`: `run_eval` (`k` trials per task, bounded `concurrency`, one recorded run per trial, closes the run via `/atlas/runs/{run_id}/end` in a `finally` block). One trial's exception never aborts the eval, and infrastructure outcomes can be retried (`infra_retry_max`) and are never scored (`report.UNSCORED`).
 - `evals/store.py`: `ResultStore` SQLite table `results` (outcomes and tags only; step bodies stay in `Recorder`).
-- `evals/stats.py` & `evals/report.py`: unbiased `pass_at_k` / `pass_hat_k`, `cluster_bootstrap_ci` (resampling tasks, not trials), `paired_delta_ci`, `summarize` (excludes `provider_error` runs from `per_task_counts` and reports them separately in `provider_errors` + `tasks_dropped`), `cost_latency`.
-- `evals/gate.py`: `compare` paired regression gate (fails only when the 95% CI of the per-task `pass^k` delta is entirely below zero) and `first_divergence` (finds the first step whose `req_hash` differs).
+- `evals/stats.py` & `evals/report.py`: unbiased `pass_at_k` / `pass_hat_k`, `cluster_bootstrap_ci` (resampling tasks, not trials), `paired_delta_ci`, `summarize` (excludes unscored runs from `per_task_counts` and reports them in `unscored`, `provider_errors` and `tasks_dropped`), `cost_latency`.
+- `evals/gate.py`: `compare` paired regression gate (fails only when the 95% CI of the per-task `pass^k` delta is entirely below zero; tasks with fewer than k scored trials are skipped and listed) and `first_divergence` (finds the first step whose `req_hash` differs).
 - `evals/scripted_model.py`: deterministic offline stand-in (`ScriptedModel`) used to validate the pipeline (`demo.py` and tests). **Its numbers say nothing about any real model.**
 
 ### Real-provider connectivity spike (`evals/spike.py`)
 
-`evals/spike.py` tested a real OpenAI-compatible provider (`gemini-3.5-flash` via Gemini's OpenAI endpoint, `GEMINI_API_KEY` via `api_key_env`, 3 tasks x 2 trials, paced at `RPM=5`, `MAX_REQUESTS=40`; the cap is now hard, checked before every request, and tripping it writes the completed runs plus a `stopped_early` block). Result in `results/real/spike.json`: 39 requests, 27 HTTP 429 rate-limit errors; 3 trials answered and passed (`customers_in_north` trials 0-1, `customers_in_south` trial 0), 3 stopped on `provider_error`; `repeat_runs_differ` was `true` on all 3 tasks. The current script also emits a `reliability` block (`pass@1`, `pass^k`, `pass_hat_k`), step/wall latency percentiles, token totals, and optional cost when `PRICE_IN_PER_MTOK` / `PRICE_OUT_PER_MTOK` are set. This was a free-tier connectivity spike, **not** a full real-model eval. A real-model eval with `k>=8` and a taxonomy remains open. Gate power on synthetic outcomes is in `results/gate-calibration/`.
+`evals/spike.py` tested a real OpenAI-compatible provider (`gemini-3.5-flash` via Gemini's OpenAI endpoint, `GEMINI_API_KEY` via `api_key_env`, 3 tasks x 2 trials, paced at `RPM=5`, `MAX_REQUESTS=40`; the cap is now hard, checked before every request, and tripping it writes the completed runs plus a `stopped_early` block). Result in `results/real/spike.json`: 39 requests, 27 HTTP 429 rate-limit errors; 3 trials answered and passed (`customers_in_north` trials 0-1, `customers_in_south` trial 0), 3 stopped on `provider_error`; `repeat_runs_differ` was `true` on all 3 tasks, which means nothing: it compared request hashes, which differ per trial by construction (it now compares replies). The current script also emits a `reliability` block (`pass@1`, `pass^k`, `pass_hat_k`), step/wall latency percentiles, token totals, and optional cost when `PRICE_IN_PER_MTOK` / `PRICE_OUT_PER_MTOK` are set. This was a free-tier connectivity spike, **not** a full real-model eval. A real-model eval with `k>=8` and a taxonomy remains open. Gate power on synthetic outcomes is in `results/gate-calibration/`.
 
 ## Tests
 
 CI runs `.github/workflows/ci.yml`:
 
 ```powershell
-python -m pytest platform workers benchmarks evals -q
+python -m pytest platform workers benchmarks evals lab -q
 ```
 
 The suite covers recorder durability, group commit, savepoints, fault determinism, SSE passthrough/replay, tenant isolation, admin metrics, body limits, run pagination, upstream env auth, OTel tracing, and eval pipeline/provider-error handling. See the [runbook](RUNBOOK.md) for local commands.

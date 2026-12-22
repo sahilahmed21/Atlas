@@ -2,6 +2,10 @@
 
 Load generators and comparison harnesses. Prefer scripts that read `configs/` and write `results/`.
 
+The Phase 5/7/8 routing results these commands produced are superseded
+([why](../notes/core-issues-research.md#2-routing-what-the-evidence-actually-measures)). The simulator is for placement tests only; routing experiments
+run in [Atlas Lab](../lab/README.md).
+
 ## Phase 5 routing matrix (simulated)
 
 ```powershell

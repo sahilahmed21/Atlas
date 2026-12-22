@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Drive live dashboard traffic that looks like real clients (not a metronome).
 
-With prefix_aware + ATLAS_PREFIX_LOAD_MARGIN=1, a *single* shared system prefix
-makes the gate alternate hit/gate forever (served pressure). This script's
+The load gate counts in-flight requests only, and this script sends one request at a
+time, so it does not trigger ``hit_broken`` unless other traffic is running. The
 default mix interleaves several tenant prefixes so the request log looks mixed.
 
 Usage (from repo root, gateway already up)::
@@ -179,8 +179,8 @@ def main() -> None:
     )
     if args.mix == "sticky":
         print(
-            "note: sticky = one shared prefix; with load_margin=1 the log will "
-            "alternate hit/gate — that is the gate, not a UI bug."
+            "note: sticky = one shared prefix; requests are sequential, so the load gate "
+            "stays idle and the log shows hits on one worker."
         )
 
     for i, body in enumerate(bodies):

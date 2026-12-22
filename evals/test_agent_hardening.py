@@ -4,10 +4,12 @@ import asyncio
 import json
 
 import httpx
+import pytest
 
 from agent import run_agent
 from dataset import DEFAULT_SEED, build_db
 from harness import CLIENT_TIMEOUT, Gateway
+from report import UNSCORED
 from sql_tool import SqlTool
 from tasks import TASKS
 
@@ -127,3 +129,28 @@ def test_harness_client_timeout_allows_slow_workers(tmp_path):
     finally:
         asyncio.run(client.aclose())
         gw.close()
+
+
+def _reply(handler):
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://t") as c:
+            return await run_agent(c, model="m", question="q", tool=None, run_id="r", api_key="k",
+                                   provider_backoff_s=0)
+
+    return asyncio.run(go())
+
+
+@pytest.mark.parametrize("body", [
+    [], {"choices": None}, {"choices": [{"message": "text"}]},
+    {"choices": [{"message": {"tool_calls": ["x"]}}]},
+    {"choices": [{"message": {"tool_calls": 5}}]}, {"choices": [{"message": {"content": 5}}]},
+])
+def test_a_reply_the_loop_cannot_read_is_scored_not_dropped(body):
+    result = _reply(lambda request: httpx.Response(200, json=body))
+    assert result.status == "http_error" and "malformed_response" in result.tags
+
+
+def test_a_refused_conversation_is_not_counted_as_an_outage():
+    error = {"error": {"type": "upstream_error", "message": "Worker error: 400"}}
+    result = _reply(lambda request: httpx.Response(502, json=error))
+    assert result.status == "http_error" and result.status not in UNSCORED

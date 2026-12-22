@@ -181,3 +181,37 @@ def test_prefix_aware_default_margin_zero_keeps_sticky_under_skew():
 
     assert decision.worker_id == "worker-a"
     assert decision.cache_signal == "hit"
+
+
+def test_load_ties_go_to_the_worker_owning_fewest_prefixes():
+    from strategies import PrefixAwareRouter
+
+    router = PrefixAwareRouter()
+    owners: dict[str, str] = {}
+    picks = []
+    for i in range(12):
+        d = router.choose(_workers(), prefix_key=f"p{i}", prefix_owners=owners, loads={})
+        owners[f"p{i}"] = d.worker_id
+        picks.append(d.worker_id)
+
+    assert {w: picks.count(w) for w in set(picks)} == {
+        "worker-a": 4, "worker-b": 4, "worker-c": 4,
+    }
+
+
+def test_full_ties_are_broken_by_prefix_hash_not_worker_id():
+    from strategies import PrefixAwareRouter
+
+    router = PrefixAwareRouter()
+    picks = {router.choose(_workers(), prefix_key=f"p{i}").worker_id for i in range(30)}
+
+    assert picks == {"worker-a", "worker-b", "worker-c"}
+    assert len({router.choose(_workers(), prefix_key="p1").worker_id for _ in range(3)}) == 1
+
+
+def test_least_load_ties_rotate_even_for_one_prefix():
+    from strategies import LeastLoadRouter
+
+    router = LeastLoadRouter()
+    picks = {router.choose(_workers(), loads={}, prefix_key="same").worker_id for _ in range(4)}
+    assert len(picks) == len(_workers())

@@ -1,7 +1,7 @@
 [project]
 name = "atlas"
 version = "0.1.0"
-description = "Production-grade multi-tenant LLM serving behavior on constrained hardware"
+description = "Multi-tenant LLM gateway with agent record/replay and preregistered experiments"
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
 dependencies = [

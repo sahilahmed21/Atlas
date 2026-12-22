@@ -101,7 +101,12 @@ def tie_margins(db_path: str | Path) -> dict[str, float]:
         conn.close()
 
 
+GRADER_VERSION = "2"  # bump when either grader below changes a decision
 _ANSWER = re.compile(r"ANSWER:\s*(.+)", re.IGNORECASE)
+_LOOSE_ANSWER = re.compile(r"answer\s*(?::|\bis\b)\s*:?(.+)", re.IGNORECASE)
+# A number, optionally followed by a few words naming its unit ("42 customers").
+_NUMBER_WITH_UNIT = re.compile(r"\$?\s*(-?\d+(?:\.\d+)?)((?:\s+[a-z]+){0,3})")
+_NOT_A_UNIT = {"or", "to", "and", "not", "hundred", "thousand", "million", "billion", "percent"}
 
 
 def grade(expected: int | float | str, answer: str | None) -> bool:
@@ -119,3 +124,20 @@ def grade(expected: int | float | str, answer: str | None) -> bool:
             return False
         return abs(value - float(expected)) <= (0.005 if isinstance(expected, float) else 1e-9)
     return raw == str(expected).lower()
+
+
+def grade_normalized(expected: int | float | str, answer: str | None) -> bool:
+    """`grade`, then forgive presentation only: markdown, quotes, a unit word, "The answer is"."""
+    if grade(expected, answer):
+        return True
+    found = _LOOSE_ANSWER.findall(re.sub(r"[*`'\"]|__", "", answer or ""))
+    if not found or not found[-1].strip():
+        return False
+    raw = found[-1].strip().splitlines()[0].strip().rstrip(".").strip().lower()
+    if isinstance(expected, (int, float)):
+        match = _NUMBER_WITH_UNIT.fullmatch(re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", raw))
+        if not match or _NOT_A_UNIT & set(match[2].split()):
+            return False
+        return abs(float(match[1]) - float(expected)) <= (
+            0.005 if isinstance(expected, float) else 1e-9)
+    return re.sub(r"^the\s+|\s+(region|segment)$", "", raw) == str(expected).lower()

@@ -1,0 +1,22 @@
+{
+  "name": "atlas-lab-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "types": "cd ../.. && python -m lab.api --openapi > lab/ui/openapi.json && cd lab/ui && openapi-typescript openapi.json -o src/schema.ts",
+    "build": "tsc --noEmit && vite build",
+    "dev": "vite"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3",
+    "vite": "8.4.5"
+  }
+}

@@ -1,5 +1,8 @@
 # Phase 8: before / after the load gate
 
+> **Superseded (2026-12-22).** These latency and hit-rate results do not measure the effect of
+> routing and support no claim. See [why](../../notes/core-issues-research.md#2-routing-what-the-evidence-actually-measures). Kept as a record of the earlier work.
+
 **Gate:** `ATLAS_PREFIX_LOAD_MARGIN` / `load_margin`, default `0` (off); gated cell uses `1`.
 **Pressure signal:** in-flight requests plus soft `served_counts` when margin > 0. This is a sequential free-path proxy, not llm-d EPP.
 
