@@ -25,6 +25,7 @@ real model.
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import math
@@ -152,5 +153,8 @@ def main(reps: int, workers: int) -> None:
 
 
 if __name__ == "__main__":
-    main(int(sys.argv[1]) if len(sys.argv) > 1 else 1000,
-         int(sys.argv[2]) if len(sys.argv) > 2 else 4)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("reps", type=int, nargs="?", default=1000)
+    parser.add_argument("workers", type=int, nargs="?", default=4)
+    args = parser.parse_args()
+    main(args.reps, args.workers)

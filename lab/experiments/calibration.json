@@ -1,0 +1,38 @@
+{
+  "kind": "routing",
+  "hypothesis": "CALIBRATION, not a routing claim: sweep absolute request rates under round robin to find the capacity the main routing experiment is scaled by. Arms rr and rr_copy are identical, so this experiment's verdict has no meaning. Capacity rule (fixed before the run, implemented in lab/capacity.py): the highest swept rate such that it and every lower rate have zero errors, no invalid cell and a median p95 TTFT of at most 5x that of the lowest rate.",
+  "prediction": {
+    "metric": "p95_ttft_ms",
+    "contrast": ["rr_copy", "rr"],
+    "direction": "lower",
+    "threshold_pct": 100,
+    "condition": {"workload": "uniform", "rate": 4}
+  },
+  "design": {
+    "arms": [
+      {"name": "rr", "strategy": "round_robin"},
+      {"name": "rr_copy", "strategy": "round_robin"}
+    ],
+    "aa": "rr",
+    "workloads": [{"name": "uniform"}],
+    "prefixes_kv_multiple": 1.5,
+    "prefix_tokens": 1800,
+    "suffix_tokens": 32,
+    "output_tokens": 64,
+    "kv_blocks_per_replica": 1200,
+    "capacity_rps": 1,
+    "rates": [1, 2, 4, 8, 16, 32],
+    "requests_per_cell": 300,
+    "warmup_s": 20,
+    "blocks": 5,
+    "seed": 20261222
+  },
+  "environment": {
+    "model": "Qwen/Qwen2.5-0.5B-Instruct",
+    "revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+    "vllm_version": "0.26.0",
+    "gpus": 2,
+    "max_model_len": 4096
+  },
+  "validity": {"max_error_pct": 100, "max_rate_deviation_pct": 10, "max_invalid_blocks": 0}
+}

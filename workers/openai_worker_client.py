@@ -90,6 +90,7 @@ class OpenAIWorkerClient:
         t0 = time.perf_counter()
         ttft_ms: float | None = None
         request_id: str | None = None
+        usage: dict[str, Any] | None = None  # only sent with stream_options.include_usage
         # "aborted" survives only if the consumer stops early (GeneratorExit/cancel).
         status = "aborted"
         try:
@@ -107,6 +108,7 @@ class OpenAIWorkerClient:
                             chunk = None
                         if isinstance(chunk, dict):
                             request_id = chunk.get("id") or request_id
+                            usage = chunk.get("usage") or usage
                             if ttft_ms is None and _has_output(chunk):
                                 ttft_ms = (time.perf_counter() - t0) * 1000
                     yield f"{line}\n\n"
@@ -115,12 +117,17 @@ class OpenAIWorkerClient:
             status = "error"
             raise
         finally:
+            completion_ms = (time.perf_counter() - t0) * 1000
             _fill(
                 stats,
                 request_id=request_id,
                 ttft_ms=ttft_ms,
-                completion_ms=(time.perf_counter() - t0) * 1000,
+                completion_ms=completion_ms,
                 status=status,
+                # A partial stream has no trustworthy token count.
+                tokens_per_s=(
+                    _tokens_per_s({"usage": usage}, completion_ms) if status == "ok" else None
+                ),
             )
 
     async def close(self) -> None:

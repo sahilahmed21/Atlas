@@ -9,11 +9,16 @@ from typing import Any, Sequence
 from stats import cluster_bootstrap_ci, pass_at_k, pass_hat_k
 
 
+# Infrastructure outcomes: no statement about the agent, so never counted as a trial.
+UNSCORED = frozenset({"provider_error", "rate_limited", "client_timeout", "gateway_unavailable",
+                      "trial_error"})
+
+
 def per_task_counts(rows: Sequence[dict[str, Any]]) -> dict[str, tuple[int, int]]:
     """task_id -> (trials n, successes c)."""
     counts: dict[str, list[int]] = {}
     for r in rows:
-        if r.get("status") == "provider_error":  # infrastructure failure, not an agent result
+        if r.get("status") in UNSCORED:
             continue
         n_c = counts.setdefault(r["task_id"], [0, 0])
         n_c[0] += 1
@@ -39,14 +44,15 @@ def summarize(rows: Sequence[dict[str, Any]], k: int, seed: int = 0) -> dict[str
     at1 = [pass_at_k(n, c, 1) for n, c in counts.values()]
     atk = [pass_at_k(n, c, k) for n, c in counts.values()]
     hatk = [pass_hat_k(n, c, k) for n, c in counts.values()]
-    scored = [r for r in rows if r.get("status") != "provider_error"]
+    scored = [r for r in rows if r.get("status") not in UNSCORED]
     failed = [r for r in scored if not r["passed"]]
     provider_tags = Counter(t for r in rows for t in r["tags"] if t.startswith("provider_"))
     return {
         "tasks": len(counts),
-        # tasks left out because provider errors removed too many of their trials (infrastructure, not agent)
+        # tasks left out because infrastructure errors removed too many of their trials (infrastructure, not agent)
         "tasks_dropped": sorted(set(all_counts) - set(counts)),
         "trials_scored": len(scored),
+        "unscored": dict(Counter(r["status"] for r in rows if r.get("status") in UNSCORED)),
         "provider_errors": {
             "runs": sum(r.get("status") == "provider_error" for r in rows),
             "by_tag": dict(provider_tags),

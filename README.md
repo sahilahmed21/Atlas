@@ -49,7 +49,7 @@ docker compose up --build
 | Deterministic fault injection | `fault_for(seed, step, rate)` is a pure function; applied faults are recorded | Synthetic faults only; no wall-clock latency fault |
 | `pass@k` / `pass^k` with task-level bootstrap CIs and a paired gate | `evals/` + `evals/test_eval_pipeline.py` | Offline `ScriptedModel` results; **not** a real-model eval |
 | Recorder overhead is small at low concurrency | In-process ASGI benchmark with an instant fake upstream: below the benchmark's resolution at 1 run (added p95 is negative), +76.7 ms p50 at 50 concurrent runs | Single machine, no network or real model, 3 steps x 5 repeats; quote the method, not one point estimate |
-| Serving experiments are labeled honestly | Phase 1 RTX 3050, Phase 3 Colab T4, Phase 5/7/8 routing artifacts | Phase 5 is a simulation; Phase 7/8 live runs are `n=24` and inconclusive |
+| Serving baselines | Phase 1 RTX 3050, Phase 3 Colab T4 | One run per cell. The Phase 5/7/8 routing results are [superseded](docs/CLAIMS.md#superseded-results) |
 
 See [docs/RESULTS.md](docs/RESULTS.md) for every number and [docs/CLAIMS.md](docs/CLAIMS.md) for what must not be claimed.
 
@@ -62,10 +62,9 @@ synthetic calibration study. The calibration estimates 1.7–3.8% false positive
 2.5%; at the demo's 16 tasks x 6 trials, power to catch the tested 0.8 -> 0.5 regression is 50.3%.
 These are synthetic results, not real-model validation.
 
-The next proposed work is a real-model `pass^k` evaluation. It has not been run or approved as a
-completed phase. The free-tier Gemini run is only a connectivity spike. A client-side HTTP timeout
-can still abort an eval, and the current spike script's default model differs from the saved result
-artifact; see [NEXT_PHASES.md](NEXT_PHASES.md) for these open items and the proposed design.
+[Atlas Lab](lab/README.md) runs preregistered routing and eval experiments and computes verdicts from
+raw evidence. It has been exercised only against stubs and a scripted model: no real-model `pass^k`
+and no valid routing experiment has been run. The free-tier Gemini run is only a connectivity spike.
 
 ## Architecture at a glance
 
@@ -157,7 +156,7 @@ results/          measured artifacts (CSV, JSON, charts, write-ups)
 ## Development
 
 ```powershell
-python -m pytest platform workers benchmarks evals -q
+python -m pytest platform workers benchmarks evals lab -q
 uvx ruff check .
 python evals/demo.py
 ```

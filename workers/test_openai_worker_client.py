@@ -215,3 +215,27 @@ def test_stream_http_error_marks_stats_and_raises():
     with pytest.raises(httpx.HTTPStatusError):
         asyncio.run(run())
     assert stats["status"] == "error"
+
+
+@pytest.mark.parametrize("with_usage", [True, False])
+def test_stream_tokens_per_s_comes_only_from_reported_usage(with_usage):
+    events = [{"id": "s", "choices": [{"delta": {"content": "a"}}]}]
+    if with_usage:  # what vLLM sends for stream_options.include_usage
+        events.append({"id": "s", "choices": [], "usage": {"completion_tokens": 4}})
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=_sse(*events, "[DONE]"))
+
+    client = _client(handler)
+    stats: dict = {}
+
+    async def run():
+        async for _ in client.stream_chat_completions({"model": "m", "messages": []}, stats):
+            pass
+
+    asyncio.run(run())
+
+    if with_usage:
+        assert stats["tokens_per_s"] == pytest.approx(4 / (stats["completion_ms"] / 1000))
+    else:
+        assert stats["tokens_per_s"] is None

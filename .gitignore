@@ -27,6 +27,9 @@ htmlcov/
 *.sqlite3
 *.log
 
+# Lab data directory (lab.db, job output, imported bundles)
+lab-data/
+
 # Large / local artifacts (keep CSV small; ignore huge dumps)
 results/**/*.pt
 results/**/*.bin
@@ -41,3 +44,10 @@ results/**/*.mp4
 Thumbs.db
 .idea/
 .vscode/
+
+# Lab UI (built by `npm run build` in lab/ui)
+node_modules/
+lab/ui/openapi.json
+
+# Local video build output
+brag-output/

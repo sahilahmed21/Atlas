@@ -10,7 +10,7 @@ import math
 import os
 import threading
 import time
-from collections import OrderedDict, deque
+from collections import OrderedDict
 from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
 from typing import Any, Callable
@@ -50,7 +50,6 @@ log = logging.getLogger("atlas.gateway")
 
 MAX_BODY_BYTES = 1024 * 1024
 MAX_PREFIX_OWNERS = 4096
-SERVED_WINDOW_S = 60.0
 
 
 def _error(
@@ -128,6 +127,21 @@ async def _read_json_body(
         return None, _error(400, "Invalid request body")
 
 
+class _ReleasingStream(StreamingResponse):
+    """Runs `release` once the stream is over, including when the client left before it began."""
+
+    def __init__(self, release, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self._release = release
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            if self._release is not None:
+                self._release()
+
+
 def create_app(
     *,
     tenants_path: str | Path,
@@ -192,34 +206,6 @@ def create_app(
             owners.move_to_end(prefix_key)
             while len(owners) > MAX_PREFIX_OWNERS:
                 owners.popitem(last=False)
-
-    def _route_loads() -> dict[str, int]:
-        """In-flight + optional decaying served pressure when load gate is on."""
-        with route_lock:
-            out = dict(app.state.loads)
-            if load_margin > 0:
-                now = time.monotonic()
-                cutoff = now - SERVED_WINDOW_S
-                for wid in list(app.state.served_counts):
-                    hits = app.state.served_counts[wid]
-                    while hits and hits[0] <= cutoff:
-                        hits.popleft()
-                    if not hits:
-                        app.state.served_counts.pop(wid, None)
-                    else:
-                        out[wid] = out.get(wid, 0) + len(hits)
-            return out
-
-    def _served_inc(worker_id: str) -> None:
-        if load_margin <= 0:
-            return
-        with route_lock:
-            now = time.monotonic()
-            hits = app.state.served_counts.setdefault(worker_id, deque())
-            hits.append(now)
-            cutoff = now - SERVED_WINDOW_S
-            while hits and hits[0] <= cutoff:
-                hits.popleft()
 
     def _stored_response(stored: Step, tenant_id: str, replayed: bool = True) -> Response:
         """Serve a recorded step exactly as it was sent the first time (no upstream involved)."""
@@ -395,6 +381,9 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        # Build upstream clients now: doing it on the first request stalls the event loop.
+        for w in workers:
+            get_client(w.base_url)
         try:
             yield
         finally:
@@ -415,13 +404,12 @@ def create_app(
     app.state.workers = workers
     app.state.router_impl = router
     app.state.strategy = strategy
-    app.state.loads = loads or {}
+    app.state.loads = {} if loads is None else loads
     app.state.prefix_owners = OrderedDict(prefix_owners or {})
     while len(app.state.prefix_owners) > MAX_PREFIX_OWNERS:
         app.state.prefix_owners.popitem(last=False)
     app.state.metrics = metrics
     app.state.load_margin = load_margin
-    app.state.served_counts = {}
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(request: Request, exc: RequestValidationError):
@@ -551,11 +539,34 @@ def create_app(
             return _error(404, "Run not found", "not_found_error")
         return run
 
+    inflight: dict[tuple[str, str, int], asyncio.Event] = {}
+
+    async def _claim_step(key: tuple[str, str, int]):
+        """One recorded attempt per step at a time. A client that timed out and resent waits for
+        the first attempt and is then served its bytes. Returns the release function."""
+        while (busy := inflight.get(key)) is not None:
+            await busy.wait()
+        mine = inflight[key] = asyncio.Event()
+
+        def release() -> None:
+            del inflight[key]
+            mine.set()
+
+        return release
+
     @app.post("/v1/chat/completions")
     async def chat_completions(
         request: Request,
         authorization: str | None = Header(default=None),
     ):
+        held: list = []  # the step claim; a live stream takes it over until it has been sent
+        try:
+            return await _chat(request, authorization, held)
+        finally:
+            if held:
+                held.pop()()
+
+    async def _chat(request: Request, authorization: str | None, held: list):
         tenant = authenticate(tenants, _bearer(authorization))
         if tenant is None:
             return _error(401, "Invalid API key", "authentication_error")
@@ -587,6 +598,8 @@ def create_app(
                 return _error(
                     403, "Tenant may not record or replay runs", "permission_error"
                 )
+            if ctx.mode == "record":
+                held.append(await _claim_step((tenant.id, ctx.run_id, ctx.step)))
             served = await _serve_recorded(tenant.id, ctx)
             if served is not None:
                 return served
@@ -631,17 +644,15 @@ def create_app(
         try:
             prefix_key = shared_prefix_key(body["messages"])
             choose_kwargs: dict[str, Any] = {}
-            if isinstance(router, LeastLoadRouter):
-                choose_kwargs["loads"] = app.state.loads
-            if isinstance(router, PrefixAwareRouter):
+            if isinstance(router, (LeastLoadRouter, PrefixAwareRouter)):
+                choose_kwargs["loads"] = app.state.loads  # in-flight requests only
                 choose_kwargs["prefix_key"] = prefix_key
+            if isinstance(router, PrefixAwareRouter):
                 choose_kwargs["prefix_owners"] = app.state.prefix_owners
-                choose_kwargs["loads"] = _route_loads()
 
             decision = router.choose(eligible, **choose_kwargs)
             worker = next(w for w in eligible if w.id == decision.worker_id)
             _claim_prefix(prefix_key, worker.id, decision.cache_signal)
-            _served_inc(worker.id)
             _load_inc(worker.id)
             span.set_attribute("atlas.worker_id", worker.id)
             span.set_attribute("atlas.cache_signal", decision.cache_signal)
@@ -717,7 +728,8 @@ def create_app(
                         span.set_attribute("atlas.outcome", outcome)
                         span.end()
 
-                return StreamingResponse(
+                return _ReleasingStream(
+                    held.pop() if held else None,
                     event_stream(),
                     media_type="text/event-stream",
                     headers=route_headers,

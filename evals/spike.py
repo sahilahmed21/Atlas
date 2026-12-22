@@ -11,6 +11,7 @@ gateway and is never printed or stored.
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
 import os
@@ -31,7 +32,7 @@ from app import create_app  # noqa: E402
 from dataset import DEFAULT_SEED, build_db  # noqa: E402
 from pacing import Pacer  # noqa: E402
 from recorder import Recorder  # noqa: E402
-from report import summarize  # noqa: E402
+from report import UNSCORED, summarize  # noqa: E402
 from sql_tool import SqlTool  # noqa: E402
 from tasks import TASKS, grade, ground_truth  # noqa: E402
 
@@ -61,6 +62,17 @@ class CappedClient:
             raise RequestCapReached(f"request cap {self.limit} reached")
         self.sent += 1
         return await self._client.post(*args, **kwargs)
+
+
+def _reply_text(resp_body: bytes) -> list:
+    """The model's text and tool calls, without ids or timestamps."""
+    try:
+        message = json.loads(resp_body)["choices"][0]["message"]
+        return [message.get("content")] + [
+            [c["function"]["name"], c["function"]["arguments"]]
+            for c in message.get("tool_calls") or []]
+    except (ValueError, KeyError, IndexError, TypeError):
+        return [resp_body.decode("utf-8", "replace")]
 
 
 async def main(
@@ -113,8 +125,13 @@ async def main(
                         if s["outcome"] != "ok":
                             full = await rec.get_step(TENANT, run_id, s["step"])
                             errors.append(json.loads(full.resp_body)["error"]["message"])
+                    replies = []
+                    for s in steps:
+                        if s["outcome"] == "ok":
+                            full = await rec.get_step(TENANT, run_id, s["step"])
+                            replies.append(_reply_text(full.resp_body))
                     runs.append({
-                        "errors": errors,
+                        "errors": errors, "replies": replies,
                         "task": task.id, "trial": trial, "status": res.status,
                         "passed": res.status == "answered" and grade(truth[task.id], res.final_text),
                         "tags": res.tags, "requests": res.requests, "tool_calls": res.tool_calls,
@@ -129,7 +146,8 @@ async def main(
             rec.close()
     by_task: dict[str, list] = {}
     for r in runs:
-        by_task.setdefault(r["task"], []).append(r["req_hashes"])
+        if r["status"] not in UNSCORED:  # an infrastructure failure is not a different answer
+            by_task.setdefault(r["task"], []).append(json.dumps(r["replies"]))
     scored = [
         {"task_id": r["task"], "passed": r["passed"], "status": r["status"], "tags": r["tags"]}
         for r in runs
@@ -148,7 +166,7 @@ async def main(
     completion_tokens = sum(r["completion_tokens"] for r in runs)
     result = {
         "model": model, "runs": runs,
-        "tasks": len(by_task), "trials": trials,
+        "tasks": len({r["task"] for r in runs}), "trials": trials,
         "requests": sum(r["requests"] for r in runs),
         "errors": sum(o != "ok" for r in runs for o in r["outcomes"]),
         "prompt_tokens": prompt_tokens,
@@ -156,7 +174,8 @@ async def main(
         "latency_ms": {"step_p50": pct(step_ms, 0.50), "step_p95": pct(step_ms, 0.95),
                        "wall_p50": pct(wall_s, 0.50), "wall_p95": pct(wall_s, 0.95)},
         "reliability": reliability,
-        "repeat_runs_differ": {t: len({tuple(h) for h in hs}) > 1 for t, hs in by_task.items()},
+        # Compares what the model said: request hashes differ per trial by construction.
+        "repeat_runs_differ": {t: len(set(r)) > 1 for t, r in by_task.items() if len(r) > 1},
     }
     if stopped_early is not None:
         result["stopped_early"] = stopped_early
@@ -172,11 +191,14 @@ async def main(
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("model", nargs="?", default="gemini-3.8-flash")
+    parser.add_argument("tasks", type=int, nargs="?", default=3)
+    parser.add_argument("trials", type=int, nargs="?", default=2)
+    args = parser.parse_args()
     if not os.environ.get(KEY_ENV):
         raise SystemExit(f"set {KEY_ENV} first")
-    out = asyncio.run(main(sys.argv[1] if len(sys.argv) > 1 else "gemini-3.8-flash",
-                           int(sys.argv[2]) if len(sys.argv) > 2 else 3,
-                           int(sys.argv[3]) if len(sys.argv) > 3 else 2))
+    out = asyncio.run(main(args.model, args.tasks, args.trials))
     dest = ROOT / "results" / "real"
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "spike.json").write_text(json.dumps(out, indent=2), encoding="utf-8")

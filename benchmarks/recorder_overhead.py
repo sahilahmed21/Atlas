@@ -8,6 +8,7 @@ so treat the numbers as the recorder's own overhead, not end-to-end latency.
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import statistics
 import sys
@@ -103,7 +104,9 @@ if __name__ == "__main__":
     for sub in ("platform/gateway", "platform/tenant", "platform/registry", "platform/router",
                 "platform/observability", "platform/recorder", "workers"):
         sys.path.insert(0, str(root / sub))
-    runs = int(sys.argv[1]) if len(sys.argv) > 1 else 50
-    steps = int(sys.argv[2]) if len(sys.argv) > 2 else 3
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("concurrent_runs", type=int, nargs="?", default=50)
+    parser.add_argument("steps", type=int, nargs="?", default=3)
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        print(json.dumps(asyncio.run(measure(Path(tmp), runs, steps)), indent=2))
+        print(json.dumps(asyncio.run(measure(Path(tmp), args.concurrent_runs, args.steps)), indent=2))
