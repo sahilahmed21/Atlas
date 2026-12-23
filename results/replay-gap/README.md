@@ -9,7 +9,7 @@ replays the run without a model).
 
 | | recorded steps | replay status |
 | --- | --- | --- |
-| `before_fix.txt` (commit `6152d73`) | `[0, 2]` | `replay_error` |
+| `before_fix.txt` (commit `3c119df`) | `[0, 2]` | `replay_error` |
 | `after_fix.txt` | `[0, 1]` | `answered`, same final text |
 
 Contract after the fix: **a gateway response with `Retry-After` was not recorded; the client

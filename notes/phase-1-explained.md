@@ -1,7 +1,7 @@
 # Phase 1: correctness fixes + gate calibration, explained
 
-Date: 2026-12-10. Commits: `0657722`, `6152d73` (your WIP, committed first, unmodified), `cf5d7fb`
-(replay gap), `a97ea47` (spike cap), `4f19742` (docs), `d9cae75` (gate study code), plus the
+Date: 2026-12-10. Commits: `d4df51b`, `3c119df` (your WIP, committed first, unmodified), `f7cf579`
+(replay gap), `f3ff603` (spike cap), `f9cc14d` (docs), `f1448b9` (gate study code), plus the
 results/docs commit. Suite: 198 passed, ruff clean.
 
 ## D1. Replay after an unrecorded gateway refusal
