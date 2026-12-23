@@ -1,7 +1,7 @@
 # Gate calibration (Phase 1, deliverable 4)
 
 Rerun: `python evals/gate_study.py 1000 12` (35 cells x 1000 simulated baseline/candidate pairs,
-12 processes, 664 s on the dev laptop, code at `d9cae75`). Raw: `gate_calibration.csv`,
+12 processes, 664 s on the dev laptop, code at `f1448b9`). Raw: `gate_calibration.csv`,
 `stdout.txt`, `run_meta.json`. Method and generator: docstring of `evals/gate_study.py`.
 The outcome generator equals the full gateway + agent pipeline trial-for-trial
 (`evals/test_gate_study.py`).

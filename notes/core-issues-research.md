@@ -1,7 +1,7 @@
 # Atlas core issues: verified research (2026-12-22)
 
 Input for the architecture redesign. Every finding below was reproduced on current master
-(`b9522d2`) or read from a primary artifact (code, CSV, Colab log). Nothing here is inferred from
+(`da8167c`) or read from a primary artifact (code, CSV, Colab log). Nothing here is inferred from
 docs alone.
 
 ## 1. The root cause
