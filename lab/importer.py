@@ -208,7 +208,8 @@ def _check_trials(spec: EvalSpec, cells: list, requests: list, trials: list[_Tri
         if key in seen:
             raise _invalid(f"trial {key} repeats")
         seen.add(key)
-        if t.seed != trial_seed(spec, t.task, t.trial):
+        if t.seed != (trial_seed(spec, t.task, t.trial)
+                      if next(a for a in spec.arms if a.name == t.arm).send_seed else None):
             raise _invalid(f"trial {key} did not use the preregistered seed")
         if t.grader_version != spec.grader_version:
             raise _invalid(f"trial {key} was graded by version {t.grader_version!r}")

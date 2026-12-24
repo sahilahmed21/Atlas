@@ -20,6 +20,8 @@ This page keeps the project honest. Every allowed claim names its artifact and i
 | Provider connectivity spike exposes 429 fragility | `results/real/spike.json`: 6 trials (3 tasks x 2), 3 passed, 3 `provider_error`, 39 requests, 27 errors | Free-tier Gemini, one run, rate-limited. **Not** an eval result |
 | An eval survives a client timeout or one broken trial; infrastructure outcomes are not scored | `evals/test_infra_outcomes.py` | Injected failures on the scripted model; not observed against a real provider |
 | Atlas Lab freezes a spec before evidence is imported and computes the verdict from raw rows | `lab/test_api.py`, `lab/test_eval.py` | Exercised on synthetic and stub bundles only. No experiment has a verdict. The freeze check trusts the run time the bundle itself reports |
+| Recordings of real hosted models replay byte-identically with zero model calls | `evals/replay_bundle.py` on `results/real-pilot/bundle/recorder.db`: 800/800; `evals/test_replay_bundle.py` | Two Gemini flash-lite models, one pilot; no streaming; 209 of the steps are recorded upstream errors |
+| Real-model pilot: 288/288 trials passed, so the SQL tasks are too easy to compare these models | `results/real-pilot/bundle/eval_trials.jsonl` | Exploratory bundle, no verdict, 12 tasks |
 | The project has a tested offline Python codebase | `python -m pytest platform workers benchmarks evals lab -q`; CI runs the offline suite | GPU experiments under `fundamentals/` are separate |
 
 ## Superseded results
@@ -41,7 +43,7 @@ A new routing claim needs a Lab verdict (`CONFIRMED` or `REFUTED`) on a `primary
 | Do not say | Why |
 | --- | --- |
 | "Production-ready multi-tenant platform" | No HA, no shared state, no multi-replica recorder, no hardening beyond demo scope |
-| "Real-model `pass^k` evaluated" | The eval uses a scripted model. The Gemini spike is connectivity evidence only |
+| "The eval or the gate is validated on a real model" | The SQL pilot saturated at 100% and the tau-bench pilot is incomplete |
 | "DistServe / RDMA / multi-node implemented" | No. Those appear only as design directions |
 | "Kubernetes / KEDA autoscaling implemented" | No. Manifests are planning sketches or absent |
 | "Prefix-aware routing improves (or worsens) latency" | No valid experiment has run |

@@ -469,6 +469,13 @@ export interface components {
             quantization?: string | null;
             /** Endpoint */
             endpoint?: string | null;
+            /** Api Key Env */
+            api_key_env?: string | null;
+            /**
+             * Send Seed
+             * @default true
+             */
+            send_seed: boolean;
         };
         /** EvalArmSummary */
         EvalArmSummary: {

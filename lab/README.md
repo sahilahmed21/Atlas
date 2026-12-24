@@ -68,7 +68,8 @@ workload, KV size or GPU class between sessions makes the result `INVALID`.
 
 ## S6 eval experiment
 
-No real-model eval has been run. `lab/experiments/eval-qwen.draft.json` is a **draft**: the
+Only an exploratory pilot has been run on a real model ([results](../results/real-pilot/README.md)).
+`lab/experiments/eval-qwen.draft.json` is a **draft**: the
 prediction (7B beats 3B on pass^12 by at least 10 points), temperature 0.7 and the zero
 `max_skipped_tasks` rule are proposals, not approvals. The arms differ in size **and** in
 quantization (AWQ), so the result cannot be attributed to size alone.
@@ -93,7 +94,10 @@ hash. The GPU must be idle. Only such a bundle can be `primary`.
 - **An already running server** (arm has `endpoint`): allowed, but the Lab cannot check what it
   served, so the bundle is `exploratory` and gives no verdict.
 
-The server must accept `temperature` and `seed`. Whether it honours the seed is not checked.
+The server must accept `temperature` and, unless the arm sets `"send_seed": false`, `seed`. Whether
+it honours the seed is not checked. A hosted API that needs a key takes `"api_key_env": "NAME_API_KEY"`
+(HTTPS only; the key is read from that variable and never written to the spec). Example:
+`lab/experiments/pilot-gemini.json`.
 
 Import the zip in the Lab, then open **Result**. Each mark in the trial grid opens the run
 inspector, which can diff two runs.
