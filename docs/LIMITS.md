@@ -31,7 +31,7 @@ These are not bugs hidden behind a caveat. They are the deliberate scope of a si
 - There is no LLM judge, no human-labeled failure taxonomy, and no inter-rater agreement.
 - The regression gate is calibrated on a small synthetic scenario. It is not a statistical guarantee for a real model.
 - `pass^k` is only meaningful when the same task is run multiple times with a stochastic model. The demo uses deterministic trials to make the machinery visible.
-- The normalized grader has been tested on hand-written phrasings only, not on real model output.
+- The normalized grader is tested on hand-written phrasings. The one real-model pilot passed strict and normalized grading alike, so it did not stress it.
 - Provider runs are subject to rate limits. The free-tier spike produced more `429` errors than answered trials.
 - Cost and latency accounting is per call, not per agent trajectory or per dollar.
 

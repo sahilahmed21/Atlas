@@ -454,7 +454,14 @@ def preflight_eval(spec: EvalSpec, args: argparse.Namespace) -> dict[str, Any]:
                                      f"{type(exc).__name__}: {exc}") from exc
             continue
         try:
-            res = httpx.get(f"{arm.endpoint.rstrip('/')}/models", timeout=30, trust_env=False)
+            headers = {}
+            if arm.api_key_env:
+                key = os.environ.get(arm.api_key_env)
+                if not key:
+                    raise PreflightError(f"arm {arm.name}: set {arm.api_key_env} first")
+                headers["Authorization"] = f"Bearer {key}"
+            res = httpx.get(f"{arm.endpoint.rstrip('/')}/models", headers=headers, timeout=30,
+                            trust_env=False)
             served = res.raise_for_status().json()["data"]
             ids = [m["id"] for m in served]
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
@@ -516,7 +523,7 @@ async def _eval_arm(spec: EvalSpec, args: argparse.Namespace, arm, key: str, db:
         await run_eval(
             client=client, model=arm.model, api_key=key, tool=SqlTool(db), db_path=db,
             eval_id=arm.name, k=spec.k, tasks=[by_id[t] for t in spec.tasks], store=store,
-            concurrency=args.concurrency, temperature=spec.temperature, seed_base=spec.seed_base,
+            concurrency=args.concurrency, temperature=spec.temperature, seed_base=spec.seed_base if arm.send_seed else None,
             infra_retry_max=spec.infra_retry_max, grader=spec.grader_primary,
         )
 
@@ -567,6 +574,8 @@ def run_eval_experiment(spec: EvalSpec, args: argparse.Namespace, progress) -> P
             tenant = {"id": "lab", "api_key": api_key, "rpm_limit": 10**9,
                       "record_allowed": True, "allowed_models": [arm.model]}
             worker = {"id": "worker-a", "model": arm.model, "base_url": endpoint}
+            if arm.api_key_env and args.target != "stub":
+                worker["api_key_env"] = arm.api_key_env
             (work / "tenants.yaml").write_text(yaml.safe_dump({"tenants": [tenant]}),
                                                encoding="utf-8")
             (work / "workers.yaml").write_text(yaml.safe_dump({"workers": [worker]}),

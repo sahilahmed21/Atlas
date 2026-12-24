@@ -13,6 +13,7 @@ Atlas sits on the LLM call path, so every model call an agent makes can be captu
 No API key and no GPU required. The demo uses a deterministic scripted model, so it proves the machinery, not a real LLM's quality:
 
 ```powershell
+pip install -r requirements-gateway.txt
 python evals/demo.py
 ```
 
@@ -48,6 +49,7 @@ docker compose up --build
 | Idempotent, tenant-scoped run storage | SQLite WAL, `(tenant, run, step)` primary key, canonical request hash, 50 concurrent runs test | One writer thread and one gateway replica per file |
 | Deterministic fault injection | `fault_for(seed, step, rate)` is a pure function; applied faults are recorded | Synthetic faults only; no wall-clock latency fault |
 | `pass@k` / `pass^k` with task-level bootstrap CIs and a paired gate | `evals/` + `evals/test_eval_pipeline.py` | Offline `ScriptedModel` results; **not** a real-model eval |
+| Real-model recordings replay byte-identically | 800/800 recorded steps from two Gemini models, 0 model calls: `python evals/replay_bundle.py results/real-pilot/bundle/recorder.db` ([pilot](results/real-pilot/README.md)) | No streaming responses in that set; 209 of the 800 are recorded upstream errors |
 | Recorder overhead is small at low concurrency | In-process ASGI benchmark with an instant fake upstream: below the benchmark's resolution at 1 run (added p95 is negative), +76.7 ms p50 at 50 concurrent runs | Single machine, no network or real model, 3 steps x 5 repeats; quote the method, not one point estimate |
 | Serving baselines | Phase 1 RTX 3050, Phase 3 Colab T4 | One run per cell. The Phase 5/7/8 routing results are [superseded](docs/CLAIMS.md#superseded-results) |
 
@@ -63,8 +65,10 @@ synthetic calibration study. The calibration estimates 1.7–3.8% false positive
 These are synthetic results, not real-model validation.
 
 [Atlas Lab](lab/README.md) runs preregistered routing and eval experiments and computes verdicts from
-raw evidence. It has been exercised only against stubs and a scripted model: no real-model `pass^k`
-and no valid routing experiment has been run. The free-tier Gemini run is only a connectivity spike.
+raw evidence. A first [real-model pilot](results/real-pilot/README.md) passed 288/288 trials on two
+Gemini models, so its SQL tasks are too easy to test the gate. A
+[tau-bench pilot](results/tau-bench-pilot/README.md) is incomplete (free-tier quota). No experiment
+has a verdict, and no valid routing experiment has been run.
 
 ## Architecture at a glance
 
@@ -94,7 +98,7 @@ results. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
 
 ### What is not established
 
-- No full real-model `pass^k` eval yet. A free-tier Gemini connectivity spike exists, but it is rate-limited and is not an eval result.
+- No conclusive real-model `pass^k` eval. The SQL pilot saturated at 100% and the tau-bench pilot is incomplete.
 - No LLM judge or hand-labeled failure taxonomy. Gate calibration exists only on synthetic outcomes ([results/gate-calibration](results/gate-calibration/README.md)), not real-model variance.
 - No multi-node, RDMA, DistServe, or Kubernetes deployment. KEDA files are planning sketches.
 - RPM, in-flight loads, prefix ownership, event streams, and the recorder are process-local.

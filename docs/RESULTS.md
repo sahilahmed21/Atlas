@@ -126,13 +126,25 @@ The rows show the gate changing placement. They say nothing about TTFT.
 
 The failures are `429` rate limits, not agent logic. The artifact's `repeat_runs_differ: true` is meaningless: it compared request hashes, which differ per trial by construction (fixed in `evals/spike.py`; the spike was not rerun). This is connectivity and retry evidence, not an eval result, and it is why the repository does not claim real-model `pass^k`.
 
+## Real-model pilot
+
+[`results/real-pilot/`](../results/real-pilot/README.md): 288 trials, two Gemini flash-lite models,
+`temperature=0.7`. 288/288 passed, so the tasks cannot separate the models. Exploratory, no verdict.
+The 800 recorded steps replay byte-identically with 0 model calls
+(`python evals/replay_bundle.py results/real-pilot/bundle/recorder.db`).
+
+## tau-bench pilot (incomplete)
+
+[`results/tau-bench-pilot/`](../results/tau-bench-pilot/README.md): stopped by free-tier quota. No
+pass rate is claimed.
+
 ## Demo
 
 `docs/demo/atlas-demo.mp4` shows the live dashboard request path, worker and cache signals, route reason, sticky affinity, and the load-gate break. It is a product demo, not a benchmark.
 
 ## What these results do not show
 
-- No real-model `pass^k`, no LLM judge, no human failure taxonomy.
+- No conclusive real-model `pass^k` (the pilot saturated), no LLM judge, no human failure taxonomy.
 - No multi-node, RDMA, DistServe, or Kubernetes deployment.
 - No valid evidence about prefix-aware routing latency in either direction.
 - No Atlas Lab experiment has been run on real hardware or a real model.

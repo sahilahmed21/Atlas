@@ -124,6 +124,9 @@ class EvalArm(_Model):
     quantization: str | None = None
     # Set: an already-running server, which the Lab cannot verify (exploratory only).
     endpoint: str | None = None  # OpenAI-compatible base URL, ending in /v1
+    # Name of the variable holding a hosted endpoint's key. The key itself never enters a spec.
+    api_key_env: str | None = Field(None, pattern=r"^[A-Z][A-Z0-9_]*_API_KEY$")
+    send_seed: bool = True  # False for APIs that reject `seed` (Gemini)
 
     @field_validator("endpoint")
     @classmethod
@@ -136,6 +139,12 @@ class EvalArm(_Model):
         if url.scheme not in ("http", "https") or not url.hostname or secret or url.query:
             raise ValueError("endpoint must be an http(s) URL without credentials or query")
         return value
+
+    @model_validator(mode="after")
+    def _key_needs_https(self) -> EvalArm:
+        if self.api_key_env and not (self.endpoint or "").startswith("https://"):
+            raise ValueError("api_key_env needs an https endpoint")
+        return self
 
 
 class EvalPrediction(_Model):

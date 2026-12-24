@@ -173,3 +173,17 @@ def test_the_runner_launches_and_identifies_eval_servers(tmp_path: Path, monkeyp
     assert _classify(clean.model_copy(update={"arm_servers": []}), spec) == "exploratory"
     other = [s.model_copy(update={"revision": "b" * 40}) for s in clean.arm_servers]
     assert _classify(clean.model_copy(update={"arm_servers": other}), spec) == "exploratory"
+
+
+def test_a_key_name_needs_an_https_endpoint():
+    import pytest
+    from pydantic import ValidationError
+
+    from lab.spec import EvalArm
+
+    arm = {"name": "a", "model": "m", "api_key_env": "X_API_KEY"}
+    assert EvalArm(**arm, endpoint="https://example.com/v1").api_key_env == "X_API_KEY"
+    for bad in ({**arm, "endpoint": "http://example.com/v1"}, arm,
+                {**arm, "api_key_env": "HOME", "endpoint": "https://example.com/v1"}):
+        with pytest.raises(ValidationError):
+            EvalArm(**bad)

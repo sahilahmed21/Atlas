@@ -1,0 +1,51 @@
+{
+  "kind": "eval",
+  "hypothesis": "PILOT, no prediction claimed: does pass or fail vary between trials of a real hosted model",
+  "arms": [
+    {
+      "name": "lite31",
+      "model": "models/gemini-3.1-flash-lite",
+      "endpoint": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "api_key_env": "GEMINI_API_KEY",
+      "send_seed": false
+    },
+    {
+      "name": "lite35",
+      "model": "models/gemini-3.5-flash-lite",
+      "endpoint": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "api_key_env": "GEMINI_API_KEY",
+      "send_seed": false
+    }
+  ],
+  "temperature": 0.7,
+  "seed_base": 20261222,
+  "tasks": [
+    "customers_in_north",
+    "paid_total_retail",
+    "orders_paid",
+    "avg_paid_north",
+    "top_region_paid",
+    "customers_without_orders",
+    "max_order",
+    "paid_customers_2023",
+    "top_segment",
+    "big_paid_retail",
+    "orders_2024_m1",
+    "total_orders"
+  ],
+  "k": 12,
+  "grader_primary": "normalized",
+  "grader_version": "2",
+  "infra_retry_max": 2,
+  "max_skipped_tasks": 0,
+  "comparison": "paired_by_task",
+  "prediction": {
+    "metric": "pass_at_1",
+    "contrast": [
+      "lite35",
+      "lite31"
+    ],
+    "direction": "higher",
+    "threshold_points": 0
+  }
+}
